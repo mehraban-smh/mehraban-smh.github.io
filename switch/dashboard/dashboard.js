@@ -48,7 +48,7 @@
   const PCOLS = ['code', 'alias', 'alias_colour', 'lang', 'approved', 'gender', 'age_band', 'height_band', 'weight_band', 'birth_year', 'height_cm', 'weight_kg', 'sensitivity', 'created_at', 'updated_at', 'notified_at'];
   const PNUM = new Set(['birth_year', 'height_cm', 'weight_kg', 'alias_colour']);
   const PRIVATE_COLS = new Set(['name', 'email']);   // never downloaded; the email (1.6.1) shows only on the participant's own page
-  const HOME_KEYS = ['postcode_area', 'home_type', 'flat_position', 'tenure', 'year_built', 'floors', 'bedrooms', 'floor_area_m2', 'epc', 'adults', 'children', 'pets', 'bedroom_share',
+  const HOME_KEYS = ['gender_identity', 'postcode_area', 'home_type', 'flat_position', 'tenure', 'year_built', 'floors', 'bedrooms', 'floor_area_m2', 'epc', 'adults', 'children', 'pets', 'bedroom_share',
     'main_heating', 'other_heaters', 'heating_pattern', 'payment', 'controls', 'stat_display', 'setpoint_c', 'bedroom_trv', 'wall_insulation', 'loft', 'glazing', 'windows_open', 'damp',
     'bedroom_facing', 'bedroom_facing_deg', 'bedroom_side', 'bedroom_side_deg',
     // 1.3: the Home Visit Questionnaire v2
@@ -81,6 +81,7 @@
     actions: { win_open: 'Opened a window', win_close: 'Closed a window', door_open: 'Opened a door', door_close: 'Closed a door', heat_up: 'Turned the heating up', heat_down: 'Turned the heating down or off', layer_on: 'Put on a layer or more clothes', layer_off: 'Took off a layer or some clothes', blanket: 'Got a blanket', fan: 'Turned a fan on', curtains: 'Drew or closed the curtains or blinds', moved: 'Moved to another room', none: 'None of these' },
     notes: { hot_drink: 'Hot drink', cold_drink: 'Cold drink', ate: 'Ate something', hungry: 'Felt hungry', tired: 'Felt tired', unwell: 'Felt unwell', none: 'None of these' },
     gender: { female: 'Female', male: 'Male', woman: 'Woman', man: 'Man', non_binary: 'Non-binary', self_describe: 'Another identity', prefer_not: 'Prefer not to say' },
+    gender_identity: { woman: 'Woman', man: 'Man', non_binary: 'Non-binary', another: 'Another identity', prefer_not: 'Prefer not to say' },
     age_band: { '18_24': '18–24', '25_34': '25–34', '35_44': '35–44', '45_54': '45–54', '55_64': '55–64', '65_74': '65–74', '75plus': '75 or over', prefer_not: 'Prefer not to say' },
     height_band: { lt150: 'Under 150 cm', '150_159': '150–159 cm', '160_169': '160–169 cm', '170_179': '170–179 cm', '180_189': '180–189 cm', '190plus': '190 cm or over', prefer_not: 'Prefer not to say' },
     weight_band: { lt50: 'Under 50 kg', '50_59': '50–59 kg', '60_69': '60–69 kg', '70_79': '70–79 kg', '80_89': '80–89 kg', '90_99': '90–99 kg', '100_109': '100–109 kg', '110plus': '110 kg or over', prefer_not: 'Prefer not to say' },
@@ -1210,7 +1211,7 @@
   const setBand = v => { const r = Math.round(v); return r <= 17 ? 'le17' : r >= 24 ? 'ge24' : String(r); };
   // [key, title, kind]: kind p = participant column, multi = several answers, area / setp = binned numbers
   const HOME_GROUPS = [
-    ['The people', [['gender', 'Sex (gender until 1.4)', 'p'], ['feel_cold', 'Feels the cold'], ['feel_warm', 'Feels too warm'], ['sensitivity', 'Thermal sensitivity (from the two above since 1.3)', 'p'], ['age', 'Age (a range from 1.6)', 'age'], ['height_band', 'Height (a range, 1.6)', 'p'], ['weight_band', 'Weight (a range, 1.6)', 'p'], ['lang', 'App language', 'p']]],
+    ['The people', [['gender', 'Sex (gender until 1.4)', 'p'], ['gender_identity', 'Gender (from 1.6.2)'], ['feel_cold', 'Feels the cold'], ['feel_warm', 'Feels too warm'], ['sensitivity', 'Thermal sensitivity (from the two above since 1.3)', 'p'], ['age', 'Age (a range from 1.6)', 'age'], ['height_band', 'Height (a range, 1.6)', 'p'], ['weight_band', 'Weight (a range, 1.6)', 'p'], ['lang', 'App language', 'p']]],
     ['Area and home', [['postcode_area', 'Postcode area', 'free'], ['main_road', 'On or near a main road'], ['home_type', 'Home type'], ['flat_position', 'Flat position (flats only)'], ['tenure', 'Tenure']]],
     ['Age and size', [['year_built', 'Year built'], ['floors', 'Floors'], ['bedrooms', 'Bedrooms'], ['floor_area_m2', 'Floor area', 'area'], ['epc', 'EPC rating']]],
     ['Who lives here', [['adults', 'Adults'], ['children', 'Children'], ['pets', 'Pets'], ['bedroom_share', 'Sharing the bedroom'], ['changes', 'Expects changes during the study'],
@@ -1314,7 +1315,7 @@
       f('Status', status), f('Registered', esc(fmtStamp(p.created_at))), f('Profile updated', esc(fmtStamp(p.updated_at)), true), f('Team notified', p.notified_at ? esc(fmtStamp(p.notified_at)) : 'Not yet', true),
       f('PIN and devices', esc(pinWords(code))), f('Reminders', esc(reminderWords(code))),
       f('Language', esc(langWord(p.lang))), f('Last check-in', last ? esc(ago(last.t) + ' (' + fmtStamp(last.r.ts) + ')') : 'None yet'),
-      f('Sex', esc(lab('gender', p.gender))), f('Age', p.age_band ? esc(lab('age_band', p.age_band)) : age !== null ? String(age) : ''),
+      f('Sex', esc(lab('gender', p.gender))), f('Gender', esc(lab('gender_identity', (homeOf(p) || {}).gender_identity))), f('Age', p.age_band ? esc(lab('age_band', p.age_band)) : age !== null ? String(age) : ''),
       f('Height', p.height_band ? esc(lab('height_band', p.height_band)) : num(p.height_cm) !== null ? round1(num(p.height_cm)) + ' cm' : ''),
       f('Weight', p.weight_band ? esc(lab('weight_band', p.weight_band)) : num(p.weight_kg) !== null ? round1(num(p.weight_kg)) + ' kg' : ''),
       f('Thermal sensitivity', esc(lab('sensitivity', p.sensitivity)))
