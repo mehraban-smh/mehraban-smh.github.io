@@ -176,6 +176,7 @@ fill it in. Only the first half of the postcode is stored: the database refuses 
 | `setpoint_c` | usual thermostat setting in °C, or null |
 | `bedroom_trv` | no longer asked since 1.1; older profiles: `yes`, `no`, `no_radiator`, `unsure` |
 | `wall_insulation` | a list from 1.5 (one value until 1.4): `cavity`, `external`, `internal`, or `none` / `unsure` |
+| `gender_identity` | 1.6.2, gender as well as sex (Prof. Walker): `woman`, `man`, `non_binary`, `another`, `prefer_not` |
 | `control_warmth`, `control_air` | 1.5, how much control they feel they have over how warm or cool the home is, and over its fresh air and air quality: 1 (no control at all) to 5 (complete control) |
 | `loft` | not asked from 1.3; older profiles: `yes`, `no`, `no_loft`, `unsure` |
 | `glazing`, `glazing_notes` | `single`, `double`, `triple`, `unsure` (`mixed` until 1.2), and from 1.3 optional notes as typed (rooms with another type) |

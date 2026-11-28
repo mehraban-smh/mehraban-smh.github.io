@@ -682,8 +682,8 @@ const CY = {
   'Yes, both are safe': 'Ydyn, mae’r ddau’n ddiogel',
   'Your participant ID is always in Settings too.': 'Mae’ch rhif cyfranogwr bob amser yn y Gosodiadau hefyd.',
   'Welcome to the study. Your participant ID is {code}.': 'Croeso i’r astudiaeth. Eich rhif cyfranogwr yw {code}.',
-  'Please write it down. You need it, with your PIN, to sign in on another phone or tablet, and the research team writes it on your paper questionnaire.':
-    'Ysgrifennwch ef i lawr. Bydd ei angen arnoch chi, gyda’ch rhif PIN, i fewngofnodi ar ffôn neu lechen arall, ac mae’r tîm ymchwil yn ei ysgrifennu ar eich holiadur papur.',
+  'We never ask for your name, so this anonymous code is how we link your answers together and know which are yours. Please write it down and keep it carefully: you need it, with your PIN, to sign in on another phone or tablet, and to ask us to withdraw or delete your data. The research team also writes it on your paper questionnaire.':
+    'Dydyn ni byth yn gofyn am eich enw, felly y cod dienw hwn yw’r ffordd rydyn ni’n cysylltu’ch atebion â’i gilydd ac yn gwybod pa rai sy’n perthyn i chi. Ysgrifennwch ef i lawr a’i gadw’n ofalus: bydd ei angen arnoch chi, gyda’ch rhif PIN, i fewngofnodi ar ffôn neu lechen arall, ac i ofyn i ni dynnu’ch data’n ôl neu ei ddileu. Mae’r tîm ymchwil hefyd yn ei ysgrifennu ar eich holiadur papur.',
   'Participant ID {code}': 'Rhif cyfranogwr {code}',
 
   /* Today */
@@ -974,7 +974,7 @@ const CY = {
   'Choose the closest match. Any style of clothing counts (for example, a sari or a shalwar kameez): just think about how warm it is overall.': 'Dewiswch yr un agosaf. Mae unrhyw fath o ddillad yn cyfrif (er enghraifft, sari neu shalwar kameez): meddyliwch pa mor gynnes ydyn nhw at ei gilydd.',
   'Next': 'Nesaf', 'Activity': 'Gweithgarwch', 'What have you been doing for the last 15 minutes?': 'Beth rydych chi wedi bod yn ei wneud dros y 15 munud diwethaf?',
   'Location': 'Lleoliad', 'Which room are you in?': 'Ym mha ystafell rydych chi?',
-  'The study&rsquo;s sensors are in your living room and, in some homes, your bedroom, so this matters.': 'Mae synwyryddion yr astudiaeth yn eich ystafell fyw ac, mewn rhai cartrefi, yn eich ystafell wely, felly mae hyn yn bwysig.',
+  'The study&rsquo;s sensors are in some of your rooms, such as your living room and bedroom, so this matters.': 'Mae synwyryddion yr astudiaeth mewn rhai o’ch ystafelloedd, fel eich ystafell fyw a’ch ystafell wely, felly mae hyn yn bwysig.',
   'Air movement': 'Symudiad aer', 'Can you feel air moving around you?': 'Allwch chi deimlo aer yn symud o’ch cwmpas?',
   'Like air from a window, a door, a vent or a fan. Not how warm or cool it is, only whether the air moves.': 'Fel aer o ffenestr, drws, fent neu ffan. Nid pa mor gynnes neu oer yw e, dim ond a yw’r aer yn symud.',
   'Sunlight': 'Golau’r haul', 'Is the sun shining on you?': 'Ydy’r haul yn tywynnu arnoch chi?',

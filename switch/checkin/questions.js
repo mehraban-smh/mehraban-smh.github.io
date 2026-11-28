@@ -181,7 +181,7 @@ const Q = {
   act: () => qhead(tr('Activity'), tr('What have you mostly been doing in the last 15 minutes?')) +
     `<div class="tiles c2 fill" role="radiogroup" aria-label="${tr('Activity')}">${ACTS.map(o=>tile('act',o,S.a.act===o.id,`<small>${o.met.toFixed(1)} met</small>`)).join('')}</div>`,
   /* the room again (Back from the next question, or Edit on the review); the first screen asks it with "I'm not at home" */
-  room: () => qhead(tr('Location'), tr('Where are you right now?'), tr('The study&rsquo;s sensors are in your living room and, in some homes, your bedroom, so this matters.')) + `<div class="where fill">${roomTiles('pick')}</div>`,
+  room: () => qhead(tr('Location'), tr('Where are you right now?'), tr('The study&rsquo;s sensors are in some of your rooms, such as your living room and bedroom, so this matters.')) + `<div class="where fill">${roomTiles('pick')}</div>`,
   room_time: () => qhead(tr('Location'), tr('How long have you been in this room?')) +
     `<div class="rows fill" role="radiogroup" aria-label="${tr('How long have you been in this room?')}">${ROOM_TIME.map(o => `<button class="row tall ${S.a.room_time===o.id?'on':''}" role="radio" aria-checked="${S.a.room_time===o.id}" data-act="pick" data-q="room_time" data-v="${o.id}"><span class="orb">${artx('room_time:' + o.id, 'clock')}</span><div><b>${o.n}</b></div></button>`).join('')}</div>`,
   air: () => qhead(tr('Air movement'), tr('Can you feel air moving on your skin right now?'), tr('Like air from a window, a door, a vent or a fan. Not how warm or cool it is, only whether the air moves.')) +
@@ -214,6 +214,8 @@ const Q = {
 /* 1.5: sex, as in the ASHRAE database (stored in the gender column); the gender answers until 1.4 are kept for older profiles */
 const GENDERS = [{id:'female',n:'Female'},{id:'male',n:'Male'},{id:'prefer_not',n:'Prefer not to say'},
   {id:'woman',n:'Woman',old:true},{id:'man',n:'Man',old:true},{id:'non_binary',n:'Non-binary',old:true},{id:'self_describe',n:'Another identity',old:true}];
+/* 1.6.2: gender as well as sex (Prof. Walker: they may predict thermal comfort differently); kept in the home profile */
+const GENDER_IDS = [{id:'woman',n:'Woman'},{id:'man',n:'Man'},{id:'non_binary',n:'Non-binary'},{id:'another',n:'Another identity'},{id:'prefer_not',n:'Prefer not to say'}];
 /* asked until 1.2 (one question); from 1.3 two questions, FEEL below, and the column keeps one word made from them */
 const SENSITIVITY = [
   {id:'cold',    n:'I feel the cold easily',  ic:'snow', cls:'cold'},

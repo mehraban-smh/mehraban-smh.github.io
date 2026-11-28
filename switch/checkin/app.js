@@ -86,7 +86,7 @@ function greeting(){
 const idSaved = () => !!PARTICIPANT && LS.get(ID_SAVED_KEY) === PARTICIPANT;
 const idCardDue = () => SWITCH.live && !!PARTICIPANT && PARTICIPANT !== LOCAL_CODE && !idSaved();
 const idCard = () => `<section class="pid-card" aria-labelledby="pidH"><span class="pid-k" id="pidH">${tr('Your participant ID')}</span><b class="pid">${esc(PARTICIPANT)}</b>
-  <p>${tr('Please write it down. You need it, with your PIN, to sign in on another phone or tablet, and the research team writes it on your paper questionnaire.')}</p>
+  <p>${tr('We never ask for your name, so this anonymous code is how we link your answers together and know which are yours. Please write it down and keep it carefully: you need it, with your PIN, to sign in on another phone or tablet, and to ask us to withdraw or delete your data. The research team also writes it on your paper questionnaire.')}</p>
   ${idSaved() ? '' : `<button class="btn primary pid-ok" data-act="id-saved">${ic('check')} ${tr('I&rsquo;ve written it down')}</button>`}</section>`;
 /* "I've written it down": one more look, so the ID and the PIN really are kept */
 function confirmIdSaved(opener){
@@ -153,7 +153,7 @@ function seed(){
   if(!homeProfile()) LS.set(HOME_KEY, JSON.stringify(EXAMPLE_HOME));
   if(!meKnown()) LS.set(ME_KEY, JSON.stringify(Object.assign({ code:PARTICIPANT, gender:'prefer_not', age_band:'35_44', height_band:'170_179', weight_band:'70_79', sensitivity:'average', alias:'Puffin', alias_colour:3 }, meProfile(), { code:PARTICIPANT })));
 }
-const EXAMPLE_HOME = { postcode_area:'SA2', main_road:'near', home_type:'semi', year_built:'1945_1964', floors:2, bedrooms:3, floor_area_m2:86, epc:'D',
+const EXAMPLE_HOME = { gender_identity:'prefer_not', postcode_area:'SA2', main_road:'near', home_type:'semi', year_built:'1945_1964', floors:2, bedrooms:3, floor_area_m2:86, epc:'D',
   adults:2, children:1, pets:0, bedroom_share:1, changes:'no', drying:'yes', drying_room:'Kitchen', tariff:'standard', main_heating:['gas'], control_warmth:3, control_air:4, heating_pattern:'timer',
   heating_times:'set', heating_wd_start:'06:30', heating_wd_end:'22:00', heating_we_start:'08:00', heating_we_end:'22:30',
   controls:['room_stat','trvs'], setpoint_c:20, other_heaters:['blankets'], wall_insulation:['cavity'], glazing:'double', bedroom_facing:'SW', bedroom_side:'S',
@@ -840,7 +840,7 @@ function homeSections(r, h){
   const grid = (rows, opts) => rows.map(w => [art(w.art), (w.__en && w.__en.n) || w.n, label(opts, h[w.id]) || null]);   // the English name: glanceItem translates it
   const you = []
     .concat(r.mode === 'join' ? [] : [[ic('mail'), 'Email', f.email || null]])            // 1.6.1: on the last step when joining
-    .concat([[ic('users'), 'Sex', label(GENDERS, f.gender) || null], [ic('calendar'), 'Age', label(AGE_BANDS, f.age_band) || null],
+    .concat([[ic('users'), 'Sex', label(GENDERS, f.gender) || null], [ic('users'), 'Gender', label(GENDER_IDS, h.gender_identity) || null], [ic('calendar'), 'Age', label(AGE_BANDS, f.age_band) || null],
       [ic('ruler'), 'Height', label(HEIGHT_BANDS, f.height_band) || null], [ic('scale'), 'Weight', label(WEIGHT_BANDS, f.weight_band) || null],
       [art('feel_cold:' + (h.feel_cold || 'same')), 'Feels the cold', label(FEEL, h.feel_cold) || null], [art('feel_warm:' + (h.feel_warm || 'same')), 'Feels too warm', label(FEEL, h.feel_warm) || null]]);
   return [
@@ -1777,7 +1777,7 @@ const REG_STEPS = [
 ];
 /* the keys the wizard asks today (1.3: the Home Visit Questionnaire v2); a saved home also keeps any other key it already
  * has (tenure, loft, windows_open and damp of 1.0 to 1.2, payment of 1.0, say), because update_my_profile replaces the whole object */
-const HOME_KEYS = ['feel_cold','feel_warm','prefer_not','postcode_area','main_road','home_type','home_type_other','flat_position','year_built','floors','bedrooms',
+const HOME_KEYS = ['gender_identity','feel_cold','feel_warm','prefer_not','postcode_area','main_road','home_type','home_type_other','flat_position','year_built','floors','bedrooms',
   'floor_area_m2','epc','wall_insulation','glazing','glazing_notes','bedroom_facing','bedroom_facing_deg','bedroom_side','bedroom_side_deg',
   'adults','children','pets','bedroom_share','changes','changes_note','pet_door','drying','drying_room','tariff',
   'main_heating','heating_pattern','heating_times','heating_wd_start','heating_wd_end','heating_we_start','heating_we_end','controls','setpoint_c',
@@ -1875,6 +1875,7 @@ function regProblem(step, r){
   const has = k => H[k] !== undefined && H[k] !== null && H[k] !== '', some = k => Array.isArray(H[k]) && H[k].length > 0, picked = (k, v) => some(k) && H[k].includes(v);
   if(id === 'you'){
     if(!r.gender) return ['r_gender', tr('Please choose one. &ldquo;Prefer not to say&rdquo; is fine.')];
+    if(!has('gender_identity')) return ['r_genderid', tr('Please choose one. &ldquo;Prefer not to say&rdquo; is fine.')];
     if(mode !== 'join' && !blank(r.contact) && (!EMAIL_RE.test(r.contact.trim()) || r.contact.trim().length > 254)) return ['r_contact', tr('Please enter your email address, like name@example.com.')];
     if(!r.age_band) return ['r_age', tr('Please choose your age range. &ldquo;Prefer not to say&rdquo; is fine.')];
     if(!r.height_band) return ['r_height', tr('Please choose your height range. &ldquo;Prefer not to say&rdquo; is fine.')];
@@ -2163,11 +2164,13 @@ const REGS = {
   you: () => {
     const r = REG;
     /* 1.6: age, height and weight as ranges to choose from (each with "Prefer not to say"), never the exact numbers */
-    const sel = (id, key, lab, list) => `<div class="field" id="f-${id}"><label for="${id}">${tr(lab)}</label><select class="in" id="${id}" data-reg="${key}" aria-describedby="err-${id}"><option value="">${tr('Choose')}</option>${list.filter(o => !o.old || o.id === r[key]).map(o => `<option value="${o.id}"${r[key] === o.id ? ' selected' : ''}>${o.n}</option>`).join('')}</select><p class="err" id="err-${id}" hidden></p></div>`;
+    const val = key => key.startsWith('home.') ? (r.home || {})[key.slice(5)] : r[key];   // 1.6.2: a home-profile answer too
+    const sel = (id, key, lab, list) => `<div class="field" id="f-${id}"><label for="${id}">${tr(lab)}</label><select class="in" id="${id}" data-reg="${key}" aria-describedby="err-${id}"><option value="">${tr('Choose')}</option>${list.filter(o => !o.old || o.id === val(key)).map(o => `<option value="${o.id}"${val(key) === o.id ? ' selected' : ''}>${o.n}</option>`).join('')}</select><p class="err" id="err-${id}" hidden></p></div>`;
     const mail = r.mode === 'join' ? '' : `<div class="field" id="f-r_contact"><label for="r_contact">${tr('Email')}</label><input class="in" id="r_contact" data-reg="contact" type="email" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" maxlength="254" value="${esc(r.contact || '')}" aria-describedby="err-r_contact"><p class="err" id="err-r_contact" hidden></p></div>`;
     return `<div class="form" id="regForm">
       ${mail}
-      <div class="row2">${sel('r_gender', 'gender', 'Sex', GENDERS)}${sel('r_age', 'age_band', 'Age', AGE_BANDS)}</div>
+      <div class="row2">${sel('r_gender', 'gender', 'Sex', GENDERS)}${sel('r_genderid', 'home.gender_identity', 'Gender', GENDER_IDS)}</div>
+      ${sel('r_age', 'age_band', 'Age', AGE_BANDS)}
       ${sel('r_height', 'height_band', 'Height', HEIGHT_BANDS)}
       ${sel('r_weight', 'weight_band', 'Weight', WEIGHT_BANDS)}
       ${fieldBlock('feel_cold', 'Compared with most people, how easily do you feel cold?', '', pick1('home.feel_cold', FEEL, o => art('feel_cold:' + o.id), 3, 'How easily you feel cold', 'sm'))}
@@ -2662,7 +2665,7 @@ if(DEBUG){
 
 /* ---------- start ---------- */
 I18N.register({ ROOM_TIME, ACTS, ROOMS, TP, TA, AIR, SUN, HEAT, HEAT_FOR, WALL, ACTIONS, ACTION_BOXES, NOTES, NOTE_BOXES, HEAT_OTHER,
-  GENDERS, SENSITIVITY, HOME_TYPES, FLAT_POS, TENURE, YEAR_BUILT, FLOORS, EPC, BED_SHARE, MAIN_HEATING, OTHER_HEATERS, HEAT_PATTERN,
+  GENDERS, GENDER_IDS, SENSITIVITY, HOME_TYPES, FLAT_POS, TENURE, YEAR_BUILT, FLOORS, EPC, BED_SHARE, MAIN_HEATING, OTHER_HEATERS, HEAT_PATTERN,
   CONTROLS, WALL_INS, LOFT, GLAZING, WINDOWS_OPEN, DAMP, FACING, TSV, GARMENTS, GARMENT_GROUPS, REG_STEPS, TA_OLD, HEAT_FOR_OLD, QNAME,
   CONTROL5, AGE_BANDS, HEIGHT_BANDS, WEIGHT_BANDS, FEEL, MAIN_ROAD, YES_NO, TARIFF, FREQ, WINDOW_WAYS, PUT_OFF, VENTS, VENT_USE, COOL_DOWN, CONSENT });
 I18N.set(I18N.initial(!!PARTICIPANT));                     // ?lang= (the study page) only for someone not signed in, and only for what they see
