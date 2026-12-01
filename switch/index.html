@@ -412,6 +412,11 @@ var APP_NAME = 'HomePulse';
   .contact .nm{display:block;font-size:1.3rem;font-weight:700;line-height:1.3}
   .contact a{font-weight:600;font-size:1.05rem;overflow-wrap:anywhere}
   .contact p{margin:4px 0 0;font-size:.96rem;color:var(--ink-soft)}
+  /* the research team: the Principal Investigator, then the study contact, each with a photo in the navy box */
+  .contacts{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,19rem),1fr));max-width:52rem}
+  .contacts .contact{max-width:none}
+  .contact .tile-ic.ph{width:76px;height:76px;padding:3px;border-radius:16px;overflow:hidden}
+  .contact .tile-ic.ph img{display:block;width:100%;height:100%;object-fit:cover;border-radius:13px}
   .about p{max-width:var(--measure)}
   .about .lede{font-size:1.12rem;margin-bottom:14px;max-width:var(--measure)}
   .partners{font-family:var(--sans);font-size:.9rem;color:var(--ink-soft);border-top:1px solid var(--line);padding-top:18px;margin-top:28px;max-width:var(--measure)}
@@ -1053,13 +1058,23 @@ var APP_NAME = 'HomePulse';
       <h2 id="contact-title"><span lang="en">Get in touch</span><span lang="cy">Cysylltwch â ni</span></h2>
       <p class="sub"><span lang="en">Questions about taking part, the app, reminders or the sensors? Just ask.</span><span lang="cy">Cwestiynau am gymryd rhan, yr ap, nodiadau atgoffa neu’r synwyryddion? Gofynnwch i ni.</span></p>
     </div>
-    <div class="card contact">
-      <span class="tile-ic"><svg class="ic"><use href="#i-mail"/></svg></span>
-      <div>
-        <span class="k"><span lang="en">Study contact</span><span lang="cy">Cyswllt yr astudiaeth</span></span>
-        <span class="nm">Mohammad H. Mehraban</span>
-        <a href="mailto:s.mehraban2@swansea.ac.uk">s.mehraban2@swansea.ac.uk</a>
-        <p><span lang="en">For anything about taking part, or to stop taking part.</span><span lang="cy">Ar gyfer unrhyw beth am gymryd rhan, neu i roi’r gorau i gymryd rhan.</span></p>
+    <div class="contacts">
+      <div class="card contact">
+        <span class="tile-ic ph"><img src="img/hamidreza-eskandari.jpg" alt="" width="72" height="72" loading="lazy"></span>
+        <div>
+          <span class="k"><span lang="en">Principal Investigator</span><span lang="cy">Prif Ymchwilydd</span></span>
+          <span class="nm">Hamidreza Eskandari</span>
+          <p><span lang="en">The SWITCH project, Swansea University.</span><span lang="cy">Prosiect SWITCH, Prifysgol Abertawe.</span></p>
+        </div>
+      </div>
+      <div class="card contact">
+        <span class="tile-ic ph"><img src="img/mohammad-mehraban.jpg" alt="" width="72" height="72" loading="lazy"></span>
+        <div>
+          <span class="k"><span lang="en">Research Assistant &middot; Study contact</span><span lang="cy">Cynorthwyydd Ymchwil &middot; Cyswllt yr astudiaeth</span></span>
+          <span class="nm">Mohammad H. Mehraban</span>
+          <a href="mailto:s.mehraban2@swansea.ac.uk">s.mehraban2@swansea.ac.uk</a>
+          <p><span lang="en">For anything about taking part, or to stop taking part.</span><span lang="cy">Ar gyfer unrhyw beth am gymryd rhan, neu i roi’r gorau i gymryd rhan.</span></p>
+        </div>
       </div>
     </div>
   </section>
