@@ -413,8 +413,9 @@ var APP_NAME = 'HomePulse';
   .contact a{font-weight:600;font-size:1.05rem;overflow-wrap:anywhere}
   .contact p{margin:4px 0 0;font-size:.96rem;color:var(--ink-soft)}
   /* the research team: the Principal Investigator, then the study contact, each with a photo in the navy box */
-  .contacts{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,19rem),1fr));max-width:52rem}
+  .contacts{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,25rem),1fr));max-width:60rem}
   .contacts .contact{max-width:none}
+  .contacts .contact a{overflow-wrap:break-word}            /* an email breaks after its @ only, when it must */
   .contact .tile-ic.ph{width:76px;height:76px;padding:3px;border-radius:16px;overflow:hidden}
   .contact .tile-ic.ph img{display:block;width:100%;height:100%;object-fit:cover;border-radius:13px}
   .about p{max-width:var(--measure)}
@@ -1064,15 +1065,15 @@ var APP_NAME = 'HomePulse';
         <div>
           <span class="k"><span lang="en">Principal Investigator</span><span lang="cy">Prif Ymchwilydd</span></span>
           <span class="nm">Hamidreza Eskandari</span>
-          <p><span lang="en">The SWITCH project, Swansea University.</span><span lang="cy">Prosiect SWITCH, Prifysgol Abertawe.</span></p>
+          <a href="mailto:Hamidreza.Eskandari@Swansea.ac.uk">Hamidreza.Eskandari@<wbr>Swansea.ac.uk</a>
         </div>
       </div>
       <div class="card contact">
         <span class="tile-ic ph"><img src="img/mohammad-mehraban.jpg" alt="" width="72" height="72" loading="lazy"></span>
         <div>
-          <span class="k"><span lang="en">Research Assistant &middot; Study contact</span><span lang="cy">Cynorthwyydd Ymchwil &middot; Cyswllt yr astudiaeth</span></span>
+          <span class="k"><span lang="en">Research Assistant</span><span lang="cy">Cynorthwyydd Ymchwil</span></span>
           <span class="nm">Mohammad H. Mehraban</span>
-          <a href="mailto:s.mehraban2@swansea.ac.uk">s.mehraban2@swansea.ac.uk</a>
+          <a href="mailto:s.mehraban2@swansea.ac.uk">s.mehraban2@<wbr>swansea.ac.uk</a>
           <p><span lang="en">For anything about taking part, or to stop taking part.</span><span lang="cy">Ar gyfer unrhyw beth am gymryd rhan, neu i roi’r gorau i gymryd rhan.</span></p>
         </div>
       </div>
