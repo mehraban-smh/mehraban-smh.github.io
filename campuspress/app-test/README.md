@@ -4,7 +4,7 @@ A test of running the HomePulse check-in app on the University's CampusPress sit
 site's own HomePulse form (Formidable) instead of the study database. Nothing here changes the website.
 
 - `switch-cp.js`: the app's data layer on CampusPress (joining, check-ins, profile, the race board).
-- `cp-app.js`: put into the app just before it starts: calendar reminders in Settings.
+- `cp-app.js`: put into the app just before it starts: hourly calendar reminders in Settings (the site cannot send notifications).
 - `team.js`: the research team's page (private), reading the form's entries.
 - `race.js`: the public race board (anonymous runner names and points only).
 - `make_cpapp.py`: builds `app-page.html`, `team-page.html` and `race-page.html` from `switch/` and the files above.

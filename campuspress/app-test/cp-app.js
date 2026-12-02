@@ -1,37 +1,30 @@
 /* ---------- the CampusPress version (sites.swansea.ac.uk/homepulse) ----------
- * Put in by make_cpapp.py just before the app starts. The University site cannot send notifications, so the reminders
- * come from the phone's own calendar: four times a day that the participant chooses, added as events that repeat
- * every day until the study ends, each with an alert. Participants use one phone for the whole study, which keeps
+ * Put in by make_cpapp.py just before the app starts. The University site cannot send notifications (it cannot hold
+ * the file a phone needs for them, nor run anything on a timer), so the phone itself reminds the participant: the app
+ * makes a calendar file with an alert every hour inside the participant's "at home" hours (weekdays and weekends
+ * separately), repeating every day until the study ends. Participants use one phone for the whole study, which keeps
  * their check-ins (switch-cp.js). */
 const CPX = SWITCH.cp;
-const CAL_DEFAULT = ['08:00', '12:30', '17:30', '20:30'];
 const calState = () => CPX.calendar() || null;
-const calTimes = () => { const c = calState(); return c && Array.isArray(c.times) && c.times.length === 4 ? c.times : CAL_DEFAULT; };
-const timesWord = t => t.join(' &middot; ');
 const studyEndWord = () => { const d = new Date((CFG.studyEnd || '2027-01-15') + 'T12:00:00'); return d.getDate() + ' ' + I18N.monthName(d.getMonth(), false); };
 
 Object.assign(CY, {
-  'Add reminders to your calendar': 'Ychwanegwch nodiadau atgoffa at eich calendr',
-  'Four a day, at times you choose': 'Pedwar y dydd, ar adegau rydych chi’n eu dewis',
-  'Calendar reminders at {times}': 'Nodiadau atgoffa yn y calendr am {times}',
-  'Reminder times': 'Amseroedd nodiadau atgoffa',
-  'Reminder {n}': 'Nodyn atgoffa {n}',
-  'On this site, reminders come from your phone&rsquo;s calendar. Choose four times a day when you&rsquo;re usually at home, then add them to your calendar.':
-    'Ar y wefan hon, daw’r nodiadau atgoffa o galendr eich ffôn. Dewiswch bedwar amser y dydd pan fyddwch chi gartref fel arfer, yna ychwanegwch nhw at eich calendr.',
-  'Each reminder repeats every day until {end}, the last day of the study. You can delete them from your calendar afterwards.':
-    'Mae pob nodyn atgoffa’n ailadrodd bob dydd tan {end}, diwrnod olaf yr astudiaeth. Gallwch chi eu dileu o’ch calendr wedyn.',
-  'Added to your calendar: {times}.': 'Wedi’u hychwanegu at eich calendr: {times}.',
-  'Add to my calendar': 'Ychwanegu at fy nghalendr',
+  'Add hourly reminders to your calendar': 'Ychwanegwch nodiadau atgoffa bob awr at eich calendr',
+  'One an hour while you&rsquo;re at home': 'Un bob awr tra byddwch chi gartref',
+  'Hourly reminders in your calendar': 'Nodiadau atgoffa bob awr yn eich calendr',
+  'On this site, your phone&rsquo;s calendar reminds you: an alert every hour while you&rsquo;re usually at home. Set your hours below, then add the reminders to your calendar.':
+    'Ar y wefan hon, mae calendr eich ffôn yn eich atgoffa: rhybudd bob awr tra byddwch chi gartref fel arfer. Gosodwch eich oriau isod, yna ychwanegwch y nodiadau atgoffa at eich calendr.',
+  'Add the hourly reminders to my calendar': 'Ychwanegu’r nodiadau atgoffa bob awr at fy nghalendr',
   'Download the calendar file': 'Lawrlwytho’r ffeil calendr',
-  'Or download the calendar file': 'Neu lawrlwythwch y ffeil calendr',
-  'Google Calendar: add each time': 'Google Calendar: ychwanegwch bob amser',
-  'Add {time}': 'Ychwanegu {time}',
+  'Open the downloaded file with your phone&rsquo;s calendar app to add the reminders. Samsung Calendar opens it straight away; if your calendar can&rsquo;t, please contact the research team.':
+    'Agorwch y ffeil a lawrlwythwyd gydag ap calendr eich ffôn i ychwanegu’r nodiadau atgoffa. Mae Samsung Calendar yn ei hagor yn syth; os na all eich calendr chi, cysylltwch â’r tîm ymchwil.',
+  '{n} reminders a week, each repeating until {end}, the last day of the study. You can delete them from your calendar afterwards.':
+    '{n} nodyn atgoffa’r wythnos, pob un yn ailadrodd tan {end}, diwrnod olaf yr astudiaeth. Gallwch chi eu dileu o’ch calendr wedyn.',
+  'Added to your calendar on {date}. If you change your hours, delete the old HomePulse reminders and add them again.':
+    'Wedi’u hychwanegu at eich calendr ar {date}. Os byddwch chi’n newid eich oriau, dilëwch yr hen nodiadau atgoffa HomePulse a’u hychwanegu eto.',
   'I&rsquo;ve added them': 'Rydw i wedi’u hychwanegu',
-  'Please choose four different times.': 'Dewiswch bedwar amser gwahanol, os gwelwch yn dda.',
-  'Open the file to add the four reminders to your calendar.': 'Agorwch y ffeil i ychwanegu’r pedwar nodyn atgoffa at eich calendr.',
-  'Thank you. Your reminder times are saved.': 'Diolch. Mae amseroedd eich nodiadau atgoffa wedi’u cadw.',
-  'The app uses these hours to show when your next check-in opens. The calendar reminders come at the times above.':
-    'Mae’r ap yn defnyddio’r oriau hyn i ddangos pryd mae’ch cofnod nesaf yn agor. Daw nodiadau atgoffa’r calendr ar yr amseroedd uchod.',
+  'Thank you. Your reminders are noted.': 'Diolch. Rydyn ni wedi nodi’ch nodiadau atgoffa.',
+  'The calendar reminders come every hour inside these hours.': 'Daw nodiadau atgoffa’r calendr bob awr o fewn yr oriau hyn.',
   'HomePulse check-in': 'Cofnod HomePulse',
   'How does your home feel? Open HomePulse:': 'Sut mae’ch cartref yn teimlo? Agorwch HomePulse:',
   'Please use {app} on this phone for the whole study: your check-ins and points are kept on it.':
@@ -41,60 +34,51 @@ Object.assign(CY, {
   'Test version on the University site': 'Fersiwn prawf ar wefan y Brifysgol'
 });
 
-/* ---- the calendar reminders: an .ics file (iPhone, computers, most Android calendars) or Google Calendar links ---- */
+/* ---- the hourly reminders: one calendar event per hour of the at-home hours, repeating until the study ends ---- */
 const p2 = n => String(n).padStart(2, '0');
 const ymd = d => `${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}`;
-function icsText(times){
-  const today = ymd(new Date()), until = (CFG.studyEnd || '2027-01-15').replace(/-/g, '');
+/* the whole hours inside one day type's windows: 07:00-22:00 gives 7, 8, ... 21 */
+function slotsOf(h, p){
+  const out = new Set(), add = (s, e) => { const a = hm(s), b = hm(e); if(!a || !b) return; const from = a[0] * 60 + a[1], to = b[0] * 60 + b[1];
+    for(let m = Math.ceil(from / 60) * 60; m < to; m += 60) out.add(m / 60); };
+  add(h[p + '_start'], h[p + '_end']);
+  if(h[p + '2_start'] && h[p + '2_end']) add(h[p + '2_start'], h[p + '2_end']);
+  return Array.from(out).sort((a, b) => a - b);
+}
+/* the events: the same hours every day, or weekdays and weekends apart */
+function calEvents(h){
+  const wd = slotsOf(h, 'weekday'), we = slotsOf(h, 'weekend');
+  if(wd.join() === we.join()) return wd.map(hr => ({ hr, days: null }));
+  return wd.map(hr => ({ hr, days: 'MO,TU,WE,TH,FR' })).concat(we.map(hr => ({ hr, days: 'SA,SU' })));
+}
+const weeklyCount = ev => ev.reduce((n, e) => n + (e.days ? e.days.split(',').length : 7), 0);
+function firstDay(days){
+  const d = new Date(); d.setHours(12, 0, 0, 0);
+  const codes = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
+  for(let i = 0; i < 7 && days && !days.split(',').includes(codes[d.getDay()]); i++) d.setDate(d.getDate() + 1);
+  return d;
+}
+function icsText(h){
+  const until = (CFG.studyEnd || '2027-01-15').replace(/-/g, '');
   const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
   const txt = s => String(s).replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\n/g, '\\n');
   const plain = s => String(s).replace(/&rsquo;/g, '’').replace(/&[a-z]+;/g, ' ');
   const title = plain(tr('HomePulse check-in')), desc = plain(tr('How does your home feel? Open HomePulse:')) + ' ' + APP_URL;
-  const fold = line => { const out = []; let s = line; while(new TextEncoder().encode(s).length > 73){ let n = 73; while(new TextEncoder().encode(s.slice(0, n)).length > 73) n--; out.push(s.slice(0, n)); s = ' ' + s.slice(n); } out.push(s); return out.join('\r\n'); };
+  const enc = new TextEncoder();
+  const fold = line => { const out = []; let s = line; while(enc.encode(s).length > 73){ let n = 73; while(enc.encode(s.slice(0, n)).length > 73) n--; out.push(s.slice(0, n)); s = ' ' + s.slice(n); } out.push(s); return out.join('\r\n'); };
   const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Swansea University//HomePulse//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'X-WR-CALNAME:HomePulse'];
-  times.forEach((t, i) => {
-    const [h, m] = t.split(':');
-    L.push('BEGIN:VEVENT', `UID:homepulse-${PARTICIPANT || 'x'}-${i + 1}-${stamp}@sites.swansea.ac.uk`, `DTSTAMP:${stamp}`,
-      `DTSTART:${today}T${h}${m}00`, 'DURATION:PT10M', `RRULE:FREQ=DAILY;UNTIL=${until}T235900`,
+  calEvents(h).forEach(e => {
+    L.push('BEGIN:VEVENT', `UID:homepulse-${PARTICIPANT || 'x'}-${e.days ? (e.days === 'SA,SU' ? 'we' : 'wd') : 'all'}-${p2(e.hr)}-${stamp}@sites.swansea.ac.uk`, `DTSTAMP:${stamp}`,
+      `DTSTART:${ymd(firstDay(e.days))}T${p2(e.hr)}0000`, 'DURATION:PT10M',
+      e.days ? `RRULE:FREQ=WEEKLY;BYDAY=${e.days};UNTIL=${until}T235900` : `RRULE:FREQ=DAILY;UNTIL=${until}T235900`,
       'SUMMARY:' + txt(title), 'DESCRIPTION:' + txt(desc), 'URL:' + APP_URL, 'TRANSP:TRANSPARENT',
       'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + txt(title), 'TRIGGER:PT0M', 'END:VALARM', 'END:VEVENT');
   });
   L.push('END:VCALENDAR');
   return L.map(fold).join('\r\n') + '\r\n';
 }
-function gcalLink(t){
-  const d = new Date(), [h, m] = t.split(':').map(Number), e = new Date(d.getFullYear(), d.getMonth(), d.getDate(), h, m + 10);
-  const plain = s => String(s).replace(/&rsquo;/g, '’').replace(/&[a-z]+;/g, ' ');
-  const q = new URLSearchParams({ action: 'TEMPLATE', text: plain(tr('HomePulse check-in')), details: plain(tr('How does your home feel? Open HomePulse:')) + ' ' + APP_URL,
-    dates: `${ymd(d)}T${p2(h)}${p2(m)}00/${ymd(e)}T${p2(e.getHours())}${p2(e.getMinutes())}00`, ctz: CFG.timeZone || 'Europe/London',
-    recur: `RRULE:FREQ=DAILY;UNTIL=${(CFG.studyEnd || '2027-01-15').replace(/-/g, '')}T235900Z` });
-  return 'https://calendar.google.com/calendar/render?' + q.toString();
-}
-const ANDROID = /Android/i.test(navigator.userAgent);
-function readCalTimes(){
-  const t = [0, 1, 2, 3].map(i => hhmm(($('#cp_t' + i) || {}).value || '')).filter(Boolean);
-  return t.length === 4 && new Set(t).size === 4 ? t.sort() : null;
-}
-function calMsg(t, kind){ const m = $('#calMsg'); if(!m) return; m.hidden = false; m.className = 'msg' + (kind === 'ok' ? ' ok' : kind === 'warn' ? ' warn' : ''); m.innerHTML = ic(kind === 'ok' ? 'checkc' : kind === 'warn' ? 'alert' : 'info') + '<div>' + t + '</div>'; }
-function saveCal(times, how){ CPX.setCalendar({ times, how, at: new Date().toISOString() }); }
-function calBlock(){
-  const c = calState(), t = calTimes();
-  return `<div class="msg">${ic('calendar')}<div>${tr('On this site, reminders come from your phone&rsquo;s calendar. Choose four times a day when you&rsquo;re usually at home, then add them to your calendar.')}</div></div>
-    <div class="hours cp-cal"><div class="lab">${tr('Reminder times')}</div>
-      <div class="cp-times">${t.map((v, i) => `<input type="time" class="time-in" id="cp_t${i}" value="${esc(v)}" aria-label="${tr('Reminder {n}', { n: i + 1 })}">`).join('')}</div>
-      <p class="note">${tr('Each reminder repeats every day until {end}, the last day of the study. You can delete them from your calendar afterwards.', { end: studyEndWord() })}</p></div>
-    ${c && c.at ? `<div class="msg ok">${ic('checkc')}<div>${tr('Added to your calendar: {times}.', { times: timesWord(c.times) })}</div></div>` : ''}
-    <div class="msg" id="calMsg" role="status" hidden></div>
-    <div class="cp-btns">
-      ${ANDROID
-        ? `<div class="cp-g"><b>${tr('Google Calendar: add each time')}</b><div class="btn-row">${t.map((v, i) => `<button class="btn secondary sm" data-act="cp-gcal" data-i="${i}">${ic('plus')} ${tr('Add {time}', { time: esc(v) })}</button>`).join('')}</div></div>
-           <button class="btn secondary" data-act="cp-ics">${ic('calendar')} ${tr('Or download the calendar file')}</button>`
-        : `<button class="btn primary" data-act="cp-ics">${ic('calendar')} ${tr(PUSH.ios ? 'Add to my calendar' : 'Download the calendar file')}</button>`}
-      <button class="btn link" data-act="cp-cal-done">${ic('check')} ${tr('I&rsquo;ve added them')}</button>
-    </div>`;
-}
-function addCalendarFile(times){
-  const ics = icsText(times);
+function addCalendarFile(h){
+  const ics = icsText(h);
   if(PUSH.ios){ location.href = 'data:text/calendar;charset=utf-8,' + encodeURIComponent(ics); return; }
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([ics], { type: 'text/calendar' }));
@@ -102,14 +86,33 @@ function addCalendarFile(times){
   document.body.appendChild(a); a.click();
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 5000);
 }
+function calMsg(t, kind){ const m = $('#calMsg'); if(!m) return; m.hidden = false; m.className = 'msg' + (kind === 'ok' ? ' ok' : kind === 'warn' ? ' warn' : ''); m.innerHTML = ic(kind === 'ok' ? 'checkc' : kind === 'warn' ? 'alert' : 'info') + '<div>' + t + '</div>'; }
+function saveCal(h, how){ CPX.setCalendar({ hours: h, how, at: new Date().toISOString() }); }
+/* the hours in the form (saved first, as "Save hours" does), or null with the form's own message when they don't work */
+function formHours(){
+  const h = $('#h_ws') ? readHours() : hours(), why = hoursProblem(h);
+  if(why){ remMsg(why, 'warn'); return null; }
+  LS.set(HOURS_KEY, JSON.stringify(h)); remDraft = null;
+  return h;
+}
+function calBlock(){
+  const c = calState(), n = weeklyCount(calEvents(remDraft || hours()));
+  return `<div class="cp-btns">
+      <p class="note">${tr('{n} reminders a week, each repeating until {end}, the last day of the study. You can delete them from your calendar afterwards.', { n, end: studyEndWord() })}</p>
+      ${c && c.at ? `<div class="msg ok">${ic('checkc')}<div>${tr('Added to your calendar on {date}. If you change your hours, delete the old HomePulse reminders and add them again.', { date: shortDate(new Date(c.at)) })}</div></div>` : ''}
+      <div class="msg" id="calMsg" role="status" hidden></div>
+      <button class="btn primary" data-act="cp-ics">${ic('calendar')} ${tr(PUSH.ios ? 'Add the hourly reminders to my calendar' : 'Download the calendar file')}</button>
+      <button class="btn link" data-act="cp-cal-done">${ic('check')} ${tr('I&rsquo;ve added them')}</button>
+    </div>`;
+}
 
-/* ---- Today and Settings: the reminders card and section become the calendar ---- */
+/* ---- Today and Settings: the reminders card and section become the hourly calendar reminders ---- */
 const statusCard0 = statusCard;
 statusCard = function(){
   if(PUSH.status() !== 'unconfigured' || studyOver() || (store.paused && new Date(store.paused) > Date.now())) return statusCard0();
-  const c = calState(), on = !!(c && c.at);
-  const title = on ? tr('Next check-in window {when}', { when: whenWord(nextReminder()) }) : tr('Add reminders to your calendar');
-  const sub = on ? tr('Calendar reminders at {times}', { times: timesWord(c.times) }) : tr('Four a day, at times you choose');
+  const on = !!(calState() && calState().at);
+  const title = on ? tr('Next check-in window {when}', { when: whenWord(nextReminder()) }) : tr('Add hourly reminders to your calendar');
+  const sub = on ? tr('Hourly reminders in your calendar') : tr('One an hour while you&rsquo;re at home');
   return `<button class="status" data-act="go-reminders">${ic(on ? 'calendar' : 'bell')}<div><b>${title}</b><span>${sub}</span></div>${ic('chev', 'go')}</button>`;
 };
 const remindersSection0 = remindersSection;
@@ -118,7 +121,8 @@ remindersSection = function(){
   if(PUSH.status() !== 'unconfigured' || studyOver()) return html;
   const oldMsg = `<div class="msg">${ic('info')}<div>${tr('Reminders start once the study database is connected. Your home hours are saved on this phone now.')}</div></div>`;
   const oldNote = tr('Reminders only arrive inside these hours, never within {gap} minutes of a check-in, and not while you&rsquo;ve said you&rsquo;re out.', { gap: GAP_MIN });
-  return html.replace(oldMsg, calBlock()).replace(oldNote, tr('The app uses these hours to show when your next check-in opens. The calendar reminders come at the times above.'));
+  const intro = `<div class="msg">${ic('calendar')}<div>${tr('On this site, your phone&rsquo;s calendar reminds you: an alert every hour while you&rsquo;re usually at home. Set your hours below, then add the reminders to your calendar.')}</div></div>`;
+  return html.replace(oldMsg, intro).replace(oldNote, tr('The calendar reminders come every hour inside these hours.')) + calBlock();
 };
 
 /* ---- one phone for the study: Settings and Sign in say so ---- */
@@ -131,22 +135,18 @@ SCREENS.settings = () => {
 const signin0 = SCREENS.signin;
 SCREENS.signin = () => signin0().replace('<div class="actions"><button class="btn primary" type="button" data-act="signin">',
   `<p class="note">${tr('Please sign in on the phone you joined on: your check-ins and points are kept there.')}</p><div class="actions"><button class="btn primary" type="button" data-act="signin">`);
+
 document.addEventListener('click', async e => {
   const b = e.target.closest('[data-act^="cp-"]'); if(!b || b.disabled) return;
   switch(b.dataset.act){
     case 'cp-ics': {
-      const t = readCalTimes(); if(!t){ calMsg(tr('Please choose four different times.'), 'warn'); break; }
-      saveCal(t, PUSH.ios ? 'ios' : 'file'); addCalendarFile(t);
-      if(!PUSH.ios){ rerender(); calMsg(tr('Open the file to add the four reminders to your calendar.'), 'ok'); }
-      break; }
-    case 'cp-gcal': {
-      const t = readCalTimes(); if(!t){ calMsg(tr('Please choose four different times.'), 'warn'); break; }
-      window.open(gcalLink(t[Number(b.dataset.i) || 0]), '_blank', 'noopener');
-      saveCal(t, 'google'); b.innerHTML = ic('check') + ' ' + esc(t[Number(b.dataset.i) || 0]);
+      const h = formHours(); if(!h) break;
+      saveCal(h, PUSH.ios ? 'ios' : 'file'); addCalendarFile(h);
+      if(!PUSH.ios){ rerender(); calMsg(tr('Open the downloaded file with your phone&rsquo;s calendar app to add the reminders. Samsung Calendar opens it straight away; if your calendar can&rsquo;t, please contact the research team.'), 'ok'); }
       break; }
     case 'cp-cal-done': {
-      const t = readCalTimes(); if(!t){ calMsg(tr('Please choose four different times.'), 'warn'); break; }
-      const c = calState(); saveCal(t, c && c.how ? c.how : 'manual'); rerender(); calMsg(tr('Thank you. Your reminder times are saved.'), 'ok');
+      const h = formHours(); if(!h) break;
+      const c = calState(); saveCal(h, c && c.how ? c.how : 'manual'); rerender(); calMsg(tr('Thank you. Your reminders are noted.'), 'ok');
       break; }
   }
 });

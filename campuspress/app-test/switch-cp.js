@@ -201,7 +201,7 @@
   /* ---- the calls the app makes ---- */
   Object.assign(S, {
     cp: { codeOf, entryOf, aliasOf, flushOutbox, queueOut,
-      calendar: () => LS.json(K.cal), setCalendar(c) { LS.put(K.cal, c); const code = S.participant(); if (code && S.key()) queueOut('reminders', code, { times: c.times, how: c.how }); } },
+      calendar: () => LS.json(K.cal), setCalendar(c) { LS.put(K.cal, c); const code = S.participant(); if (code && S.key()) queueOut('reminders', code, { hours: c.hours, how: c.how }); } },
 
     async register(fields) {
       const prev = LS.json(K.join);
