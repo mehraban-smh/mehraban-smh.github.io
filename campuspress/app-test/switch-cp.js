@@ -176,7 +176,7 @@
   let board = null, boardAt = 0;
   async function raceBoard() {
     if (board && Date.now() - boardAt < 60000) return board;
-    const r = await fetch(CP.race + (CP.race.includes('?') ? '&' : '?') + 'hp=' + Date.now(), { credentials: 'omit', cache: 'no-store' });
+    const r = await fetch(CP.race + (CP.race.includes('?') ? '&' : '?') + 'hp=' + Date.now(), { credentials: 'same-origin', cache: 'no-store' });
     if (!r.ok) throw new Error('race ' + r.status);
     const doc = new DOMParser().parseFromString(await r.text(), 'text/html');
     const t = doc.querySelector('table.form_results');
