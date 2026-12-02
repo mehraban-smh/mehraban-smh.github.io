@@ -2,11 +2,15 @@
  * Loaded after switch-api.js. It keeps window.SWITCH as the app knows it and replaces the calls that need a database
  * of the study's own:
  *
- *   Saving. Joining, every check-in, changes to the profile, signing in again and the chosen reminder times
- *   are each sent as one entry of the site's HomePulse form (Formidable), posted to the form's page (cp.store) the
- *   way the form itself submits it. Only the site's administrators (the research team) can read the entries. The
- *   answers go into the form's "data" field as base64 of their JSON: WordPress removes backslashes and tags from
- *   what is posted, which would break the JSON.
+ *   Saving. Joining, every check-in, changes to the profile, signing in again and the reminder settings are each
+ *   sent as one entry of the site's HomePulse form (Formidable), posted to the form's page (cp.store) the way the
+ *   form itself submits it. Only the site's administrators (the research team) can read the entries. The answers go
+ *   into the form's "data" field as base64 of their JSON: WordPress removes backslashes and tags from what is
+ *   posted, which would break the JSON.
+ *
+ *   Reminders. What the hourly reminder sender needs (the phone's push subscription, home hours, time zone, pause,
+ *   and the time of each check-in) also goes into the form's "reminder" field, locked so that only the sender can
+ *   read it (seal() below); the sender reads that column from a public page (cp.remind) and keeps nothing itself.
  *
  *   Reading. Nothing personal comes back from the site. The participant's own check-ins, profile and points are
  *   kept on the phone (each participant uses one phone for the study). The one thing read back is the anonymous
@@ -28,10 +32,10 @@
     json(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } },
     put(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
   };
-  const F = CP.fields;                              // the form's field numbers: kind, participant, device, data, race
+  const F = CP.fields;                              // the form's field numbers: kind, participant, device, data, race, reminder
   const K = { profile: 'switch_cp_profile', sent: 'switch_cp_sent', rows: 'switch_cp_rows', outbox: 'switch_cp_outbox',
     pin: 'switch_cp_pin', device: 'switch_cp_device', join: 'switch_cp_join', tries: 'switch_cp_tries',
-    cal: 'switch_cp_cal' };
+    dt: 'switch_cp_rem_token', remLast: 'switch_cp_rem_last', pushBack: 'switch_cp_push_back' };
   const STORE_KEY = 'switch_comfort_proto_v1';      // the app's own check-ins on this phone
 
   /* ---- participant ID and runner name from the joining entry's number ---- */
@@ -56,6 +60,39 @@
   const weakPin = p => /^(\d)\1{3}$/.test(p) || ['1234', '4321', '0123', '9876', '1212', '2580'].includes(p);
   const notSignedIn = () => Object.assign(new Error('Please sign in again'), { notSignedIn: true });
   const offline = () => Object.assign(new Error('Failed to fetch'), { offline: true });
+
+  /* ---- the reminder records: locked for the hourly sender ----
+   * The sender reads them from a public page (cp.remind lists the form's "reminder" column), so each record is
+   * locked with the sender's public key (cp.remKey): ECDH with a fresh P-256 key per record, HKDF-SHA256 (salt: that
+   * key, info "homepulse-reminder-v1") and AES-GCM. Only the sender can open them (remkey.js / cp-send.js). A record:
+   * { v: 1, c: participant ID, k: 'sub' | 'sched' | 'ci', at, dt, ... }. dt is a random token of this phone: the
+   * sender takes schedules and check-ins only with the dt of the participant's newest phone subscription, and a new
+   * subscription only with the same PIN check (pc) as the participant's first one, so nobody can switch off or take
+   * over someone else's reminders. */
+  const b64url = bytes => { let bin = ''; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+  const unb64url = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - s.length % 4) % 4)), c => c.charCodeAt(0));
+  async function seal(obj) {
+    const subtle = crypto.subtle;
+    const pub = await subtle.importKey('raw', unb64url(CP.remKey), { name: 'ECDH', namedCurve: 'P-256' }, false, []);
+    const eph = await subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
+    const ephRaw = new Uint8Array(await subtle.exportKey('raw', eph.publicKey));
+    const shared = await subtle.deriveBits({ name: 'ECDH', public: pub }, eph.privateKey, 256);
+    const hk = await subtle.importKey('raw', shared, 'HKDF', false, ['deriveKey']);
+    const key = await subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: ephRaw, info: new TextEncoder().encode('homepulse-reminder-v1') }, hk, { name: 'AES-GCM', length: 256 }, false, ['encrypt']);
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const ct = new Uint8Array(await subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(JSON.stringify(obj))));
+    const all = new Uint8Array(65 + 12 + ct.length); all.set(ephRaw, 0); all.set(iv, 65); all.set(ct, 77);
+    return 'r1.' + b64url(all);
+  }
+  const remToken = () => LS.get(K.dt);
+  const remRec = (code, k, extra) => Object.assign({ v: 1, c: code, k, at: now(), dt: remToken() }, extra || {});
+  /* back from the reminders page on Android (mehraban.uk/switch/remind/): #push=ok.<subscription> | denied | unsupported | error */
+  (function takePushReturn() {
+    const m = /^#push=([\w.-]+)$/.exec(location.hash || '');
+    if (!m) return;
+    LS.put(K.pushBack, { v: m[1], at: now() });
+    try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
+  })();
 
   /* ---- sending one entry to the form ---- */
   let rcLoad = null;
@@ -86,7 +123,8 @@
     return { fields, token: f.getAttribute('data-token'), sitekey: m ? m[1] : null,
       captcha: !!f.querySelector('[name="item_meta[cp-recaptcha]"]') };
   }
-  async function send(kind, participant, data, race, again) {
+  async function send(kind, participant, data, race, rem, again) {
+    const sealed = rem && F.reminder && CP.remKey ? await seal(rem) : '';
     const f = await freshForm();
     const fd = new FormData();
     f.fields.forEach(([n, v]) => fd.append(n, v));
@@ -97,6 +135,7 @@
     fd.set('item_meta[' + F.device + ']', device());
     fd.set('item_meta[' + F.data + ']', 'b64:' + utf8b64(JSON.stringify(Object.assign({ v: cfg.appVersion || '', sent: now() }, data || {}))));
     fd.set('item_meta[' + F.race + ']', race ? JSON.stringify(race) : '');
+    if (F.reminder) fd.set('item_meta[' + F.reminder + ']', sealed);
     if (f.captcha) {
       if (!f.sitekey) throw new Error('The study form could not be checked');
       const g = await recaptcha(f.sitekey);
@@ -110,7 +149,7 @@
     const doc = new DOMParser().parseFromString(html, 'text/html');
     const err = Array.from(doc.querySelectorAll('.frm_error_style, .frm_error')).map(e => e.textContent.trim()).filter(Boolean).join(' ')
       .replace(/^There was a problem with your submission\.\s*Errors are marked below\.\s*/i, '');
-    if (!again && r.ok) return send(kind, participant, data, race, true);   // once more with a new copy of the form
+    if (!again && r.ok) return send(kind, participant, data, race, rem, true);   // once more with a new copy of the form
     return { ok: false, status: r.status || 400, text: err || 'The study site did not accept this (' + r.status + ')' };
   }
 
@@ -147,9 +186,9 @@
   }
 
   /* ---- entries that wait on the phone until they are sent (everything but check-ins, which have the app's queue) ---- */
-  function queueOut(kind, participant, data, race) {
+  function queueOut(kind, participant, data, race, rem) {
     const q = LS.json(K.outbox) || [];
-    q.push({ kind, participant, data, race: race || null, at: now() });
+    q.push({ kind, participant, data, race: race || null, rem: rem || null, at: now() });
     LS.put(K.outbox, q);
     quietFlush();
   }
@@ -161,7 +200,7 @@
         const q = LS.json(K.outbox) || [];
         if (!q.length) return true;
         const it = q[0];
-        let r; try { r = await send(it.kind, it.participant, Object.assign({ queued: it.at }, it.data), it.race); } catch (e) { return false; }
+        let r; try { r = await send(it.kind, it.participant, Object.assign({ queued: it.at }, it.data), it.race, it.rem); } catch (e) { return false; }
         if (!r.ok) return false;
         LS.put(K.outbox, (LS.json(K.outbox) || []).slice(1));
       }
@@ -201,7 +240,29 @@
   /* ---- the calls the app makes ---- */
   Object.assign(S, {
     cp: { codeOf, entryOf, aliasOf, flushOutbox, queueOut,
-      calendar: () => LS.json(K.cal), setCalendar(c) { LS.put(K.cal, c); const code = S.participant(); if (code && S.key()) queueOut('reminders', code, { hours: c.hours, how: c.how }); } },
+      /* Reminders. subscribed(): this phone's push subscription (from window.pushManager on an iPhone Home Screen app,
+       * or from the reminders page on Android) with the schedule; it gets a new phone token and is sent at once.
+       * schedule(state): the schedule ({ on, hours, tz, paused_until, lang }) when it differs from the last one sent.
+       * pushBack(): what the Android reminders page handed back (#push=...), once. */
+      async subscribed(sub, plat, state) {
+        const code = S.participant(); if (!code || !S.key()) throw notSignedIn();
+        LS.set(K.dt, 't' + rnd(12));
+        const pr = LS.json(K.pin), pc = pr && pr.code === code ? pr.h : null;
+        const rec = remRec(code, 'sub', Object.assign({ sub, plat, pc }, state));
+        LS.set(K.remLast, JSON.stringify(state));
+        queueOut('reminder', code, { reminders: 'on', plat, hours: state.hours, tz: state.tz }, null, rec);
+        return true;
+      },
+      schedule(state) {
+        const code = S.participant(); if (!code || !S.key() || !remToken()) return false;
+        const s = JSON.stringify(state);
+        if (LS.get(K.remLast) === s) return false;
+        LS.set(K.remLast, s);
+        queueOut('reminder', code, { reminders: state.on ? 'on' : 'off', hours: state.hours, tz: state.tz, paused_until: state.paused_until || null }, null, remRec(code, 'sched', state));
+        return true;
+      },
+      remindersSent: () => !(LS.json(K.outbox) || []).some(it => it.kind === 'reminder'),
+      pushBack() { const b = LS.json(K.pushBack); LS.del(K.pushBack); return b; } },
 
     async register(fields) {
       const prev = LS.json(K.join);
@@ -291,7 +352,7 @@
       const rec = Object.assign({}, record);
       ['comfort', 'comfort_score', 'humidity', 'air_pref', 'hold_until'].forEach(k => { delete rec[k]; });
       let r;
-      try { r = await send('checkin', rec.participant, rec, raceSnap(rec.participant, rec)); }
+      try { r = await send('checkin', rec.participant, rec, raceSnap(rec.participant, rec), remToken() ? remRec(rec.participant, 'ci', { ts: rec.ts }) : null); }
       catch (e) { if (e.offline) throw e; return { ok: false, status: e.status || 500, text: e.message }; }
       if (!r.ok) return { ok: false, status: r.status, text: r.text };
       const sent = LS.json(K.sent) || {}; sent[rec.client_id] = now(); LS.put(K.sent, sent);

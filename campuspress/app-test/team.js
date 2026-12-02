@@ -3,7 +3,7 @@
  * and shows them the way the study's dashboard does: the participants, their profiles and their check-ins, with
  * downloads for Excel (CSV).
  *
- * Entries: kind (join, pin, profile, signin, checkin, reminders, contact), participant (the ID; empty on a joining
+ * Entries: kind (join, pin, profile, signin, checkin, reminder, contact), participant (the ID; empty on a joining
  * entry, which a "pin" entry ties to its ID), device (a random name per phone) and data (base64 of the answers'
  * JSON). Check-ins are counted once per client_id even if a phone sent one twice. */
 (function () {
@@ -19,7 +19,7 @@
     'acceptability', 'clo', 'garments', 'met', 'activity', 'room', 'air', 'sun', 'heating_on', 'heating_src', 'heating_for', 'stat_temp_c',
     'wall', 'actions', 'notes', 'same_as_last', 'seconds', 'app_version', 'sent', 'device'];
   const PROFILE_COLS = ['code', 'alias', 'joined', 'gender', 'age_band', 'height_band', 'weight_band', 'sensitivity', 'email', 'lang', 'tz',
-    'checkins', 'last_checkin', 'reminder_hours', 'devices', 'pin_checks'];
+    'checkins', 'last_checkin', 'reminders', 'devices', 'pin_checks'];
 
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const decode = s => {
@@ -67,9 +67,11 @@
       const p = person(e.participant); p.devices.add(e.device);
       if (e.kind === 'profile') { Object.assign(p.profile, d.fields || {}); if (d.fields && d.fields.lang) p.lang = d.fields.lang; if (d.home) p.home = Object.assign({}, d.home); }
       else if (e.kind === 'signin') p.signins.push({ at: d.sent, device: e.device, ok: p.pin ? d.pin_check === p.pin : null });
-      else if (e.kind === 'reminders') {
-        const h = d.hours, w = (k, n) => h[k + '_start'] ? n + ' ' + h[k + '_start'] + '-' + h[k + '_end'] + (h[k + '2_start'] ? ', ' + h[k + '2_start'] + '-' + h[k + '2_end'] : '') : '';
-        p.cal = h ? [w('weekday', 'weekdays'), w('weekend', 'weekends')].filter(Boolean).join('; ') : '';
+      else if (e.kind === 'reminder') {           // the plain summary of a reminder setting (the locked copy is for the sender)
+        if (d.plat) p.plat = d.plat === 'ios' ? 'iPhone' : 'Android/computer';
+        const h = d.hours || {}, w = (k, n) => h[k + '_start'] ? n + ' ' + h[k + '_start'] + '-' + h[k + '_end'] + (h[k + '2_start'] ? ', ' + h[k + '2_start'] + '-' + h[k + '2_end'] : '') : '';
+        const paused = d.paused_until && Date.parse(d.paused_until) > Date.now() ? ', paused until ' + fmtTime(d.paused_until) : '';
+        p.cal = (d.reminders === 'off' ? 'off' : 'on' + (p.plat ? ' (' + p.plat + ')' : '') + paused) + (d.hours ? '; ' + [w('weekday', 'weekdays'), w('weekend', 'weekends')].filter(Boolean).join('; ') : '');
       }
       else if (e.kind === 'checkin' && d.client_id) {
         if (!checkins.has(d.client_id)) { const r = Object.assign({}, d, { participant: e.participant, device: e.device }); checkins.set(d.client_id, r); p.checkins.push(r); }
@@ -93,7 +95,7 @@
   }
   function profileRow(p) {
     const r = { code: p.code, alias: p.alias, joined: p.joined, lang: p.lang, tz: p.tz, checkins: p.checkins.length,
-      last_checkin: p.checkins[0] ? p.checkins[0].ts : '', reminder_hours: p.cal || '', devices: p.devices.size,
+      last_checkin: p.checkins[0] ? p.checkins[0].ts : '', reminders: p.cal || '', devices: p.devices.size,
       pin_checks: p.signins.map(s => s.ok === false ? 'MISMATCH' : s.ok ? 'ok' : '?').join(' ') };
     Object.assign(r, p.profile);
     Object.keys(p.home || {}).forEach(k => { r['home.' + k] = p.home[k]; });
@@ -153,7 +155,7 @@
       ${D.unclaimed ? `<p class="note warn">${D.unclaimed} joining entr${D.unclaimed === 1 ? 'y has' : 'ies have'} no participant ID yet (the phone has not sent its follow-up entry).</p>` : ''}
       <section class="card"><h2>Participants <span class="sp"></span><input type="search" id="hpq" placeholder="Search ID, runner or email" value="${esc(state.q || '')}">
         <button data-a="csv-people">Download participants (CSV)</button></h2>
-        <div class="tw"><table class="t"><thead><tr><th>ID</th><th>Runner</th><th>Joined</th><th>Sex</th><th>Age</th><th>Height</th><th>Weight</th><th>Feels</th><th>Email</th><th>Check-ins</th><th>Last check-in</th><th>Calendar reminders</th><th>Phones</th><th>Sign-ins</th></tr></thead><tbody>
+        <div class="tw"><table class="t"><thead><tr><th>ID</th><th>Runner</th><th>Joined</th><th>Sex</th><th>Age</th><th>Height</th><th>Weight</th><th>Feels</th><th>Email</th><th>Check-ins</th><th>Last check-in</th><th>Reminders</th><th>Phones</th><th>Sign-ins</th></tr></thead><tbody>
         ${people.map(p => `<tr class="click${sel && sel.code === p.code ? ' sel' : ''}" data-code="${esc(p.code)}"><td><b>${esc(p.code)}</b></td><td>${esc(p.alias)}</td><td>${fmtTime(p.joined)}</td>
           <td>${esc(p.profile.gender)}</td><td>${esc(p.profile.age_band)}</td><td>${esc(p.profile.height_band)}</td><td>${esc(p.profile.weight_band)}</td><td>${esc(p.profile.sensitivity)}</td>
           <td>${esc(p.profile.email)}</td><td>${p.checkins.length}</td><td>${p.checkins[0] ? fmtTime(p.checkins[0].ts) : ''}</td><td>${esc(p.cal || '')}</td>
