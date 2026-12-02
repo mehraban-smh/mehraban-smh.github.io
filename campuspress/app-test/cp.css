@@ -1,0 +1,6 @@
+/* HomePulse on the University's CampusPress site: the calendar reminders in Settings */
+.cp-cal .cp-times{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:8px 0 4px}
+.cp-cal .cp-times .time-in{width:100%;min-width:0}
+.cp-btns{display:grid;gap:10px;margin-top:12px}
+.cp-g b{display:block;font-size:.88rem;margin:0 0 6px}
+.cp-g .btn-row{grid-template-columns:repeat(2,minmax(0,1fr))}
