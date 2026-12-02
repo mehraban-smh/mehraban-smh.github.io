@@ -2,15 +2,15 @@
  * Loaded after switch-api.js. It keeps window.SWITCH as the app knows it and replaces the calls that need a database
  * of the study's own:
  *
- *   Saving. Joining, every check-in, changes to the profile, signing in on another phone and the chosen reminder times
+ *   Saving. Joining, every check-in, changes to the profile, signing in again and the chosen reminder times
  *   are each sent as one entry of the site's HomePulse form (Formidable), posted to the form's page (cp.store) the
  *   way the form itself submits it. Only the site's administrators (the research team) can read the entries. The
  *   answers go into the form's "data" field as base64 of their JSON: WordPress removes backslashes and tags from
  *   what is posted, which would break the JSON.
  *
  *   Reading. Nothing personal comes back from the site. The participant's own check-ins, profile and points are
- *   kept on the phone, and go to another phone with a move link (moveLink, protected by the PIN). The one thing
- *   read back is the anonymous race board (cp.race): runner names and points, nothing else.
+ *   kept on the phone (each participant uses one phone for the study). The one thing read back is the anonymous
+ *   race board (cp.race): runner names and points, nothing else.
  *
  *   The participant ID is made from the number of the joining entry (codeOf): numbers never repeat, so neither do
  *   IDs (for the first 9000 entries of the form). The runner name comes from the same number (aliasOf). */
@@ -30,7 +30,7 @@
   };
   const F = CP.fields;                              // the form's field numbers: kind, participant, device, data, race
   const K = { profile: 'switch_cp_profile', sent: 'switch_cp_sent', rows: 'switch_cp_rows', outbox: 'switch_cp_outbox',
-    pin: 'switch_cp_pin', device: 'switch_cp_device', move: 'switch_cp_move', join: 'switch_cp_join', tries: 'switch_cp_tries',
+    pin: 'switch_cp_pin', device: 'switch_cp_device', join: 'switch_cp_join', tries: 'switch_cp_tries',
     cal: 'switch_cp_cal' };
   const STORE_KEY = 'switch_comfort_proto_v1';      // the app's own check-ins on this phone
 
@@ -51,8 +51,6 @@
   const rnd = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); return Array.from(a, b => b.toString(16).padStart(2, '0')).join(''); };
   const device = () => { let d = LS.get(K.device); if (!d) { d = 'd' + rnd(6); LS.set(K.device, d); } return d; };
   const utf8b64 = s => { const b = new TextEncoder().encode(s); let bin = ''; for (let i = 0; i < b.length; i += 0x8000) bin += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(bin); };
-  const b64url = bytes => { let bin = ''; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
-  const unb64url = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - s.length % 4) % 4)), c => c.charCodeAt(0));
   async function sha256(s) { const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)); return Array.from(new Uint8Array(h), b => b.toString(16).padStart(2, '0')).join(''); }
   const pinCheck = (code, pin) => sha256('homepulse|' + code + '|' + pin);
   const weakPin = p => /^(\d)\1{3}$/.test(p) || ['1234', '4321', '0123', '9876', '1212', '2580'].includes(p);
@@ -189,43 +187,6 @@
     return board;
   }
 
-  /* ---- the move link: everything of this participant on this phone, locked with their PIN ---- */
-  async function keyFrom(pin, salt) {
-    const base = await crypto.subtle.importKey('raw', new TextEncoder().encode('homepulse-move|' + pin), 'PBKDF2', false, ['deriveKey']);
-    return crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: 200000, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
-  }
-  async function squeeze(bytes, how) {
-    const stream = new Blob([bytes]).stream().pipeThrough(how === 'in' ? new CompressionStream('deflate-raw') : new DecompressionStream('deflate-raw'));
-    return new Uint8Array(await new Response(stream).arrayBuffer());
-  }
-  async function moveLink(pin) {
-    const code = S.participant();
-    if (!code || !S.key()) throw notSignedIn();
-    const pr = LS.json(K.pin), chk = await pinCheck(code, pin);
-    if (pr && pr.code === code && pr.h !== chk) return { ok: false, wrong: true };
-    const pending = S.pending().filter(r => r.participant === code).map(r => { const c = Object.assign({}, r); delete c.hold_until; return c; });
-    const payload = { v: 1, code, profile: meRow(code), rows: rowsFor(code, false), pending,
-      hours: LS.get('switch_hours'), cal: LS.json(K.cal), idSaved: LS.get('switch_id_saved') === code };
-    const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
-    const packed = await squeeze(new TextEncoder().encode(JSON.stringify(payload)), 'in');
-    const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await keyFrom(pin, salt), packed));
-    const all = new Uint8Array(salt.length + iv.length + ct.length); all.set(salt, 0); all.set(iv, 16); all.set(ct, 28);
-    if (!pr || pr.code !== code) LS.put(K.pin, { code, h: chk });
-    return { ok: true, link: location.origin + location.pathname + '#move=' + code + '.' + b64url(all), rows: payload.rows.length + pending.length };
-  }
-  async function openMove(blob, pin) {
-    const all = unb64url(blob);
-    const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: all.slice(16, 28) }, await keyFrom(pin, all.slice(0, 16)), all.slice(28));
-    return JSON.parse(new TextDecoder().decode(await squeeze(new Uint8Array(pt), 'out')));
-  }
-  /* a move link opened on this phone: kept until the participant signs in with the PIN; the app opens at Sign in */
-  (function takeMoveLink() {
-    const m = /^#move=(\d{4})\.([\w-]+)$/.exec(location.hash || '');
-    if (!m) return;
-    LS.put(K.move, { code: m[1], blob: m[2], at: now() });
-    try { history.replaceState(null, '', location.pathname + '?start=signin'); } catch (e) {}
-  })();
-
   /* ---- wrong PINs on this phone: five in a row, then a pause (15 minutes, then an hour, then a day) ---- */
   function triesFor(code) { const t = LS.json(K.tries); return t && t.code === code ? t : { code, n: 0, locks: 0, until: 0 }; }
   function wrongPin(code) {
@@ -239,7 +200,7 @@
 
   /* ---- the calls the app makes ---- */
   Object.assign(S, {
-    cp: { codeOf, entryOf, aliasOf, moveLink, flushOutbox, queueOut, pendingMove: () => LS.json(K.move), dropMove: () => LS.del(K.move),
+    cp: { codeOf, entryOf, aliasOf, flushOutbox, queueOut,
       calendar: () => LS.json(K.cal), setCalendar(c) { LS.put(K.cal, c); const code = S.participant(); if (code && S.key()) queueOut('reminders', code, { times: c.times, how: c.how }); } },
 
     async register(fields) {
@@ -273,22 +234,7 @@
       if (!/^\d{4}$/.test(pin || '')) return { status: 'pin_needed' };
       if (!/^\d{4}$/.test(code)) return { status: 'not_found' };
       const wait = lockedFor(code); if (wait) return { status: 'locked', wait_min: wait, tries_left: 0 };
-      const chk = await pinCheck(code, pin), mv = LS.json(K.move);
-      if (mv && mv.code === code) {                           // a move link from another phone: everything comes along
-        let p; try { p = await openMove(mv.blob, pin); } catch (e) { return wrongPin(code); }
-        LS.del(K.move); LS.del(K.tries);
-        const prof = Object.assign({}, p.profile || {}, { code });
-        LS.put(K.profile, prof);
-        const rows = LS.json(K.rows) || {}; rows[code] = Array.isArray(p.rows) ? p.rows : []; LS.put(K.rows, rows);
-        const queued = new Set(S.pending().map(r => r.client_id));
-        (p.pending || []).forEach(r => { if (r && r.client_id && !queued.has(r.client_id)) S.queue(r); });
-        if (p.hours) LS.set('switch_hours', p.hours);
-        if (p.cal) LS.put(K.cal, p.cal);
-        if (p.idSaved) LS.set('switch_id_saved', code);
-        LS.put(K.pin, { code, h: chk });
-        queueOut('signin', code, { moved: true, pin_check: chk, rows: rows[code].length });
-        return signedRow(code, { home: prof.home || null, alias: prof.alias || meRow(code).alias, lang: prof.lang || null });
-      }
+      const chk = await pinCheck(code, pin);
       const pr = LS.json(K.pin);
       if (pr && pr.code === code) {                           // this phone knew this participant before
         if (pr.h !== chk) return wrongPin(code);
@@ -296,12 +242,13 @@
         const prof = profile();
         return signedRow(code, { home: prof && prof.code === code ? prof.home || null : null, lang: prof && prof.code === code ? prof.lang || null : null });
       }
-      /* A phone without this participant's check-ins and no move link: it carries on under the ID. The PIN cannot be
-       * checked here; the entry below lets the research team check it against the one chosen when joining. */
+      /* Another phone, or this one after its storage was cleared: it carries on under the ID (participants use one phone
+       * for the study, so nothing comes from elsewhere). The PIN cannot be checked here; the entry below lets the
+       * research team check it against the one chosen when joining. */
       const id = entryOf(code);
       LS.put(K.profile, { code, entry: id, approved: true, alias: aliasOf(id), alias_colour: colourOf(id), home: null, lang: null });
       LS.put(K.pin, { code, h: chk });
-      queueOut('signin', code, { moved: false, pin_check: chk });
+      queueOut('signin', code, { pin_check: chk });
       return signedRow(code);
     },
 

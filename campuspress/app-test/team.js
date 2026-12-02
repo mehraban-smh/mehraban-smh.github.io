@@ -41,7 +41,7 @@
     if (!t) return null;
     const heads = Array.from(t.querySelectorAll('thead th')).map(h => h.textContent.trim().toLowerCase());
     const at = n => heads.indexOf(n);
-    return Array.from(t.querySelectorAll('tbody tr')).map((tr, i) => {
+    return Array.from(t.querySelectorAll('tbody tr')).filter(tr => tr.cells.length >= heads.length).map((tr, i) => {
       const c = tr.cells, get = n => at(n) >= 0 && c[at(n)] ? c[at(n)].textContent.trim() : '';
       return { n: i, kind: get('kind'), participant: get('participant'), device: get('device'), data: decode(get('data')) || {}, race: get('race') };
     });
@@ -66,7 +66,7 @@
       if (!e.participant) { if (e.kind === 'contact') contacts.push(d); return; }
       const p = person(e.participant); p.devices.add(e.device);
       if (e.kind === 'profile') { Object.assign(p.profile, d.fields || {}); if (d.fields && d.fields.lang) p.lang = d.fields.lang; if (d.home) p.home = Object.assign({}, d.home); }
-      else if (e.kind === 'signin') p.signins.push({ at: d.sent, device: e.device, moved: !!d.moved, ok: p.pin ? d.pin_check === p.pin : null });
+      else if (e.kind === 'signin') p.signins.push({ at: d.sent, device: e.device, ok: p.pin ? d.pin_check === p.pin : null });
       else if (e.kind === 'reminders') p.cal = d.times || null;
       else if (e.kind === 'checkin' && d.client_id) {
         if (!checkins.has(d.client_id)) { const r = Object.assign({}, d, { participant: e.participant, device: e.device }); checkins.set(d.client_id, r); p.checkins.push(r); }
@@ -140,7 +140,7 @@
     const homeKV = h => Object.keys(h || {}).map(k => `<div><span>${esc(k)}</span><b>${esc(cell(h[k]))}</b></div>`).join('');
     root.innerHTML = `<div class="wrap">
       <h1>HomePulse research team page</h1>
-      <p class="sub">Test version on the University site. Only the site's administrators can open this page. ${D.entries} form entries read.</p>
+      <p class="sub">Test version on the University site. Only the site's administrators can open this page (signed in at sites.swansea.ac.uk). ${D.entries} form entr${D.entries === 1 ? 'y' : 'ies'} read.</p>
       <div class="stats">
         <div class="stat"><b>${D.people.length}</b><span>participants</span></div>
         <div class="stat"><b>${D.checkins.length}</b><span>check-ins</span></div>
@@ -154,9 +154,9 @@
         ${people.map(p => `<tr class="click${sel && sel.code === p.code ? ' sel' : ''}" data-code="${esc(p.code)}"><td><b>${esc(p.code)}</b></td><td>${esc(p.alias)}</td><td>${fmtTime(p.joined)}</td>
           <td>${esc(p.profile.gender)}</td><td>${esc(p.profile.age_band)}</td><td>${esc(p.profile.height_band)}</td><td>${esc(p.profile.weight_band)}</td><td>${esc(p.profile.sensitivity)}</td>
           <td>${esc(p.profile.email)}</td><td>${p.checkins.length}</td><td>${p.checkins[0] ? fmtTime(p.checkins[0].ts) : ''}</td><td>${esc((p.cal || []).join(' '))}</td>
-          <td>${p.devices.size}</td><td>${p.signins.map(s => s.ok === false ? '<span class="warn">PIN differs</span>' : s.moved ? '<span class="pill">moved</span>' : '<span class="pill">new phone</span>').join(' ')}</td></tr>`).join('') || '<tr><td colspan="14">No participants yet.</td></tr>'}
+          <td>${p.devices.size}</td><td>${p.signins.map(s => s.ok === false ? '<span class="warn">PIN differs</span>' : '<span class="pill">signed in again</span>').join(' ')}</td></tr>`).join('') || '<tr><td colspan="14">No participants yet.</td></tr>'}
         </tbody></table></div>
-        <p class="note">Click a participant for their profile and check-ins. "PIN differs": someone signed in on a new phone with a PIN other than the one chosen when joining.</p></section>
+        <p class="note">Click a participant for their profile and check-ins. "Signed in again": the participant signed in after signing out or clearing the phone; "PIN differs": that sign-in used a PIN other than the one chosen when joining.</p></section>
       ${sel ? `<section class="card"><h2>Participant ${esc(sel.code)} <span class="pill">${esc(sel.alias)}</span><span class="sp"></span><button data-a="clear">Show everyone</button></h2>
         <div class="kv">${homeKV(Object.assign({ joined: fmtTime(sel.joined), language: sel.lang, 'time zone': sel.tz }, sel.profile))}</div>
         <h2>Home</h2><div class="kv">${homeKV(sel.home) || '<div>Not filled in.</div>'}</div></section>` : ''}

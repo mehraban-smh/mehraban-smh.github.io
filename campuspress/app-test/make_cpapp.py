@@ -4,7 +4,7 @@ usage: python make_cpapp.py <switch folder> <site base url> <out folder> [--form
 <site base url> is the CampusPress site, e.g. https://homepulse.swansea.ac.uk/ ; the pages it expects next to the app:
   app-test/        the app (out/app-page.html)
   app-test-store/  the HomePulse form, [formidable id=3]: the app posts its entries there
-  app-test-race/   [formresults id=3 fields="14"]: the anonymous race board
+  app-test-race/   [formresults id=3 fields="14"] and the race board (out/race-page.html): anonymous runners only
   app-test-team/   private: [formresults id=3] and the team page (out/team-page.html)
 
 The app's own files (switch/checkin, config.js, switch-api.js) are used as they are. switch-cp.js replaces the database
@@ -126,7 +126,16 @@ team = '\n'.join([
 ]) + '\n'
 io.open(os.path.join(OUT, 'team-page.html'), 'w', encoding='utf-8', newline='\n').write(team)
 
-for name in ('app-page.html', 'team-page.html'):
+race = '\n'.join([
+    '<!-- wp:shortcode -->[formresults id=%d fields="%d"]<!-- /wp:shortcode -->' % (FORM, FIELDS['race']),
+    '<!-- wp:html -->',
+    '<div id="hp-race"></div>',
+    packed(rd(os.path.join(HERE, 'race.js'))),
+    '<!-- /wp:html -->',
+]) + '\n'
+io.open(os.path.join(OUT, 'race-page.html'), 'w', encoding='utf-8', newline='\n').write(race)
+
+for name in ('app-page.html', 'team-page.html', 'race-page.html'):
     t = io.open(os.path.join(OUT, name), encoding='utf-8').read()
     # what WordPress's filters could change outside the packed parts: no "&" (other than the fonts link) and no "--"
     outside = re.sub(r'data-[bz]="[^"]*"', '', t).replace(fonts[0], '')

@@ -1,8 +1,8 @@
 /* ---------- the CampusPress version (sites.swansea.ac.uk/homepulse) ----------
  * Put in by make_cpapp.py just before the app starts. The University site cannot send notifications, so the reminders
  * come from the phone's own calendar: four times a day that the participant chooses, added as events that repeat
- * every day until the study ends, each with an alert. Signing in on another phone brings the check-ins along through
- * a move link made in Settings (switch-cp.js). */
+ * every day until the study ends, each with an alert. Participants use one phone for the whole study, which keeps
+ * their check-ins (switch-cp.js). */
 const CPX = SWITCH.cp;
 const CAL_DEFAULT = ['08:00', '12:30', '17:30', '20:30'];
 const calState = () => CPX.calendar() || null;
@@ -34,22 +34,10 @@ Object.assign(CY, {
     'Mae’r ap yn defnyddio’r oriau hyn i ddangos pryd mae’ch cofnod nesaf yn agor. Daw nodiadau atgoffa’r calendr ar yr amseroedd uchod.',
   'HomePulse check-in': 'Cofnod HomePulse',
   'How does your home feel? Open HomePulse:': 'Sut mae’ch cartref yn teimlo? Agorwch HomePulse:',
-  'Move to another phone': 'Symud i ffôn arall',
-  'To use the app on another phone or tablet, make a move link here and open it there. Your check-ins come with it, protected by your PIN.':
-    'I ddefnyddio’r ap ar ffôn neu lechen arall, gwnewch ddolen symud yma a’i hagor yno. Daw eich cofnodion gyda hi, wedi’u diogelu gan eich PIN.',
-  'Enter your PIN to make a link that carries your check-ins. Open the link on the other phone and sign in there with your participant ID and PIN.':
-    'Rhowch eich PIN i wneud dolen sy’n cario’ch cofnodion. Agorwch y ddolen ar y ffôn arall a mewngofnodwch yno gyda’ch rhif cyfranogwr a’ch PIN.',
-  'Make the link': 'Gwneud y ddolen',
-  'Your link is ready. It works only with your PIN.': 'Mae’ch dolen yn barod. Dim ond gyda’ch PIN y mae’n gweithio.',
-  'Share the link': 'Rhannu’r ddolen',
-  'Send it to yourself, for example by email or a message, and open it on the other phone. Please keep it private.':
-    'Anfonwch hi atoch chi’ch hun, er enghraifft drwy e-bost neu neges, a’i hagor ar y ffôn arall. Cadwch hi’n breifat, os gwelwch yn dda.',
-  'That PIN isn&rsquo;t right.': 'Dydy’r PIN hwnnw ddim yn gywir.',
-  'Could not make the link on this phone. Please try again.': 'Doedd dim modd gwneud y ddolen ar y ffôn hwn. Rhowch gynnig arall arni.',
-  'Your move link is ready. Sign in with your participant ID and PIN to bring your check-ins to this phone.':
-    'Mae’ch dolen symud yn barod. Mewngofnodwch gyda’ch rhif cyfranogwr a’ch PIN i ddod â’ch cofnodion i’r ffôn hwn.',
-  'Signing in here without a move link starts this phone without your earlier check-ins. To bring them, make a move link in Settings on your other phone.':
-    'Os mewngofnodwch chi yma heb ddolen symud, bydd y ffôn hwn yn dechrau heb eich cofnodion cynharach. I ddod â nhw, gwnewch ddolen symud yn y Gosodiadau ar eich ffôn arall.',
+  'Please use {app} on this phone for the whole study: your check-ins and points are kept on it.':
+    'Defnyddiwch {app} ar y ffôn hwn drwy gydol yr astudiaeth, os gwelwch yn dda: mae’ch cofnodion a’ch pwyntiau’n cael eu cadw arno.',
+  'Please sign in on the phone you joined on: your check-ins and points are kept there.':
+    'Mewngofnodwch ar y ffôn y gwnaethoch chi ymuno arno, os gwelwch yn dda: mae’ch cofnodion a’ch pwyntiau’n cael eu cadw yno.',
   'Test version on the University site': 'Fersiwn prawf ar wefan y Brifysgol'
 });
 
@@ -133,35 +121,16 @@ remindersSection = function(){
   return html.replace(oldMsg, calBlock()).replace(oldNote, tr('The app uses these hours to show when your next check-in opens. The calendar reminders come at the times above.'));
 };
 
-/* ---- moving to another phone ---- */
+/* ---- one phone for the study: Settings and Sign in say so ---- */
 const settings0 = SCREENS.settings;
 SCREENS.settings = () => {
   const note = `<p class="note">${tr('To sign in on another phone or tablet, you need your participant ID and your PIN.')}</p>`;
-  return settings0().replace(note, `<p class="note">${tr('To use the app on another phone or tablet, make a move link here and open it there. Your check-ins come with it, protected by your PIN.')}</p>
-    <button class="btn secondary" data-act="cp-move">${ic('phone')} ${tr('Move to another phone')}</button>`)
+  return settings0().replace(note, `<p class="note">${tr('Please use {app} on this phone for the whole study: your check-ins and points are kept on it.', { app: APP })}</p>`)
     .replace(`<section class="card about"><b class="card-t">${tr('About')}</b>`, `<section class="card about"><b class="card-t">${tr('About')}</b><p class="note"><b>${tr('Test version on the University site')}</b></p>`);
 };
 const signin0 = SCREENS.signin;
-SCREENS.signin = () => {
-  let h = signin0();
-  const mv = CPX.pendingMove();
-  if(mv){
-    h = h.replace(/(id="s_id"[^>]*?value=")(")/, `$1${esc(mv.code)}$2`)
-      .replace('<form class="form" id="signForm"', `<div class="msg ok">${ic('phone')}<div>${tr('Your move link is ready. Sign in with your participant ID and PIN to bring your check-ins to this phone.')}</div></div><form class="form" id="signForm"`);
-  } else {
-    h = h.replace('<div class="actions"><button class="btn primary" type="button" data-act="signin">',
-      `<p class="note">${tr('Signing in here without a move link starts this phone without your earlier check-ins. To bring them, make a move link in Settings on your other phone.')}</p><div class="actions"><button class="btn primary" type="button" data-act="signin">`);
-  }
-  return h;
-};
-function moveSheet(opener){
-  openSheet(`<div class="sh-head"><div><div class="eyebrow">${tr('Your account')}</div><b id="sheetTitle">${tr('Move to another phone')}</b></div><button class="x" data-act="sheet-close" aria-label="${tr('Close')}">${ic('x')}</button></div>
-    <div class="sh-body"><p class="sub">${tr('Enter your PIN to make a link that carries your check-ins. Open the link on the other phone and sign in there with your participant ID and PIN.')}</p>
-    <div class="field" id="f-cp_pin"><label for="cp_pin">${tr('PIN')}</label><input class="in pin" id="cp_pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="current-password" aria-describedby="err-cp_pin"><p class="err" id="err-cp_pin" hidden></p></div>
-    <div id="cpMoveOut"></div>
-    <div class="actions"><button class="btn primary" data-act="cp-move-make">${ic('key')} ${tr('Make the link')}</button><button class="btn link" data-act="sheet-close">${tr('Cancel')}</button></div></div>`, '#cp_pin', opener);
-}
-let CP_LINK = '';
+SCREENS.signin = () => signin0().replace('<div class="actions"><button class="btn primary" type="button" data-act="signin">',
+  `<p class="note">${tr('Please sign in on the phone you joined on: your check-ins and points are kept there.')}</p><div class="actions"><button class="btn primary" type="button" data-act="signin">`);
 document.addEventListener('click', async e => {
   const b = e.target.closest('[data-act^="cp-"]'); if(!b || b.disabled) return;
   switch(b.dataset.act){
@@ -179,30 +148,5 @@ document.addEventListener('click', async e => {
       const t = readCalTimes(); if(!t){ calMsg(tr('Please choose four different times.'), 'warn'); break; }
       const c = calState(); saveCal(t, c && c.how ? c.how : 'manual'); rerender(); calMsg(tr('Thank you. Your reminder times are saved.'), 'ok');
       break; }
-    case 'cp-move': moveSheet(b); break;
-    case 'cp-move-make': {
-      const pin = ($('#cp_pin').value || '').trim();
-      fieldError('cp_pin', '');
-      if(!/^\d{4}$/.test(pin)) return fieldError('cp_pin', tr('Please enter your 4-digit PIN.'));
-      busy(b, true);
-      try{
-        const r = await CPX.moveLink(pin);
-        busy(b, false);
-        if(!r.ok) return fieldError('cp_pin', tr('That PIN isn&rsquo;t right.'));
-        CP_LINK = r.link;
-        $('#cpMoveOut').innerHTML = `<div class="msg ok">${ic('checkc')}<div>${tr('Your link is ready. It works only with your PIN.')}</div></div>
-          <div class="copylink"><input class="in" readonly value="${esc(r.link)}" aria-label="${tr('Move to another phone')}"><button class="btn secondary" type="button" data-act="cp-move-copy">${ic('copy')} ${tr('Copy link')}</button></div>
-          ${navigator.share ? `<button class="btn secondary" type="button" data-act="cp-move-share">${ic('share')} ${tr('Share the link')}</button>` : ''}
-          <p class="note">${tr('Send it to yourself, for example by email or a message, and open it on the other phone. Please keep it private.')}</p>`;
-        b.hidden = true;
-      }catch(err){ busy(b, false); fieldError('cp_pin', tr('Could not make the link on this phone. Please try again.')); }
-      break; }
-    case 'cp-move-copy': {
-      const inp = b.parentNode.querySelector('input'), was = b.innerHTML;
-      try{ await navigator.clipboard.writeText(CP_LINK); b.innerHTML = ic('check') + ' ' + tr('Copied'); }
-      catch(err){ if(inp){ inp.focus(); inp.select(); } b.innerHTML = tr('Now copy it'); }
-      setTimeout(() => { if(document.contains(b)) b.innerHTML = was; }, 2000);
-      break; }
-    case 'cp-move-share': try{ await navigator.share({ title: APP, url: CP_LINK }); }catch(err){} break;
   }
 });
