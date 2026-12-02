@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#FFFFFF">
+<title>HomePulse reminders</title>
+<link rel="icon" type="image/png" sizes="192x192" href="../checkin/icon-192.png">
+<!-- HomePulse (SWITCH home comfort study) - the reminders page. The check-in app lives on the University's CampusPress
+     site, which cannot have a service worker; on Android and computers its "Turn on notifications" comes here
+     (?back=<the app's address>&lang=en|cy). After one tap, this page asks for notifications, subscribes to Web Push
+     with the study's key (../config.js) and goes straight back to the app with the subscription in the address's
+     fragment (#push=ok.<base64url JSON>; or #push=denied | dismissed | unsupported | error). The app keeps it, locked,
+     on the University site for the reminder sender (switch/push/cp-send.js). Nothing is stored on this website. -->
+<style>
+  :root { --bg:#FFFFFF; --ink:#17202b; --muted:#5b6673; --accent:#0b6e69; --card:#f4f6f8; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#12171d; --ink:#e8edf2; --muted:#9aa6b2; --accent:#5cc8c0; --card:#1b222b; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 30rem; margin: 0 auto; padding: 48px 20px; text-align: center; }
+  img { width: 72px; height: 72px; border-radius: 18px; }
+  h1 { font-size: 1.5rem; margin: 16px 0 8px; }
+  p { color: var(--muted); margin: 0 0 20px; }
+  button { font: inherit; font-weight: 700; width: 100%; padding: 16px; border: 0; border-radius: 14px; background: var(--accent); color: #fff; cursor: pointer; }
+  button[disabled] { opacity: .6; }
+  .msg { background: var(--card); border-radius: 12px; padding: 12px 14px; margin-top: 16px; }
+  a { color: var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <img src="../checkin/icon-192.png" alt="">
+  <h1 id="h">Turn on HomePulse reminders</h1>
+  <p id="p">Tap the button, then choose <b>Allow</b>. You&rsquo;ll get a reminder each hour you&rsquo;re at home, never right after a check-in, and you&rsquo;ll go straight back to the app.</p>
+  <button id="go" type="button">Allow reminders</button>
+  <div class="msg" id="msg" hidden></div>
+</main>
+<script src="../config.js"></script>
+<script>
+(function () {
+  var q = new URLSearchParams(location.search);
+  var cy = q.get('lang') === 'cy';
+  // only back to the study app (and, for testing, a local copy)
+  var back = q.get('back') || '';
+  if (!/^(https:\/\/(homepulse\.swansea\.ac\.uk\/|sites\.swansea\.ac\.uk\/homepulse\/)|http:\/\/127\.0\.0\.1:\d+\/homepulse\/)[^#\s]*$/.test(back)) back = 'https://homepulse.swansea.ac.uk/app-test/';
+  var T = cy ? {
+    h: 'Troi nodiadau atgoffa HomePulse ymlaen',
+    p: 'Tapiwch y botwm, yna dewiswch <b>Caniatáu</b>. Byddwch chi’n cael nodyn atgoffa bob awr rydych chi gartref, byth yn syth ar ôl cofnod, a byddwch chi’n mynd yn ôl i’r ap ar unwaith.',
+    go: 'Caniatáu nodiadau atgoffa', wait: 'Un eiliad…',
+    no: 'Dydy’r porwr hwn ddim yn gallu dangos hysbysiadau. Defnyddiwch Chrome, os gwelwch yn dda.',
+    again: 'Ni roddwyd ateb. Tapiwch y botwm eto a dewiswch Caniatáu.',
+    blocked: 'Mae hysbysiadau wedi’u rhwystro ar gyfer y dudalen hon. Tapiwch yr eicon wrth ymyl y cyfeiriad, yna Caniatadau › Hysbysiadau › Caniatáu, yna tapiwch y botwm eto.',
+    fail: 'Doedd dim modd troi’r nodiadau atgoffa ymlaen. Rhowch gynnig arall arni.',
+    back: 'Yn ôl i’r ap'
+  } : {
+    h: 'Turn on HomePulse reminders',
+    p: 'Tap the button, then choose <b>Allow</b>. You’ll get a reminder each hour you’re at home, never right after a check-in, and you’ll go straight back to the app.',
+    go: 'Allow reminders', wait: 'One moment…',
+    no: 'This browser can’t show notifications. Please use Chrome.',
+    again: 'No answer was given. Tap the button again and choose Allow.',
+    blocked: 'Notifications are blocked for this page. Tap the icon next to the address, then Permissions › Notifications › Allow, then tap the button again.',
+    fail: 'Reminders could not be turned on. Please try again.',
+    back: 'Back to the app'
+  };
+  document.documentElement.lang = cy ? 'cy' : 'en-GB';
+  document.getElementById('h').textContent = T.h;
+  document.getElementById('p').innerHTML = T.p;
+  var btn = document.getElementById('go');
+  btn.textContent = T.go;
+  var key = (self.SWITCH_CONFIG || {}).vapidPublicKey || '';
+
+  function b64url(s) { return btoa(unescape(encodeURIComponent(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
+  function done(v) { location.replace(back + '#push=' + v); }
+  var supported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && !!key;
+
+  async function subscribe() {
+    var reg = await navigator.serviceWorker.register('sw.js', { scope: './' });
+    await navigator.serviceWorker.ready;
+    var sub = await reg.pushManager.getSubscription();
+    if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+    return sub.toJSON();
+  }
+  var msg = document.getElementById('msg'), busy = false;
+  function say(t) { msg.hidden = false; msg.textContent = t; }
+  function addBack(v) {
+    if (document.getElementById('bk')) return;
+    var a = document.createElement('a'); a.id = 'bk'; a.href = '#'; a.textContent = T.back;
+    a.style.display = 'inline-block'; a.style.marginTop = '16px';
+    a.onclick = function (e) { e.preventDefault(); done(v); };
+    msg.parentNode.appendChild(a);
+  }
+  async function finish() {
+    if (busy) return; busy = true;
+    btn.disabled = true; btn.textContent = T.wait;
+    try { done('ok.' + b64url(JSON.stringify(await subscribe()))); }
+    catch (e) { busy = false; btn.disabled = false; btn.textContent = T.go; say(T.fail); addBack('error'); }
+  }
+  // the question is asked straight from the tap; the page stays here until there is an answer
+  async function allow() {
+    var perm = Notification.permission;
+    if (perm !== 'granted') {
+      try { perm = await Notification.requestPermission(); } catch (e) { perm = 'default'; }
+    }
+    if (perm === 'granted') return finish();
+    say(perm === 'denied' ? T.blocked : T.again);
+    addBack(perm === 'denied' ? 'denied' : 'dismissed');
+  }
+  if (!supported) {
+    btn.textContent = T.back;
+    btn.onclick = function () { done('unsupported'); };
+    say(T.no);
+    return;
+  }
+  btn.onclick = allow;
+  // already allowed on this phone (turning reminders on again, or checking them): no tap needed
+  if (Notification.permission === 'granted') finish();
+  // allowed later from the browser's site settings while this page is open
+  if (navigator.permissions && navigator.permissions.query) {
+    navigator.permissions.query({ name: 'notifications' }).then(function (s) { s.onchange = function () { if (s.state === 'granted') finish(); }; }).catch(function () {});
+  }
+})();
+</script>
+</body>
+</html>

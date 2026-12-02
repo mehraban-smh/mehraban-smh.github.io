@@ -417,3 +417,19 @@ not sent to the database: the research team exports them from the Tapo app and a
 afterwards, by participant, room (each check-in records which room the participant is in: `room`, `living` or
 `bedroom` for the sensor rooms) and time. The `sensor_readings` table in `supabase-setup.sql` is unused. Live readings from a smart thermostat or a Zigbee hub cannot reach a phone web app directly (no browser on
 iPhone can talk to those devices); that would need the hub's own cloud service and a server-side import.
+
+## The app on the University's CampusPress site: reminders
+
+The check-in app also runs, as a test, on the University's CampusPress site (https://homepulse.swansea.ac.uk/app-test/),
+where all of its data is kept in the site's own form (built from the `campuspress-app-test` branch). That site cannot
+have a service worker or run anything on a timer, so two small parts of its reminders live here; neither stores any data:
+
+- `switch/remind/` (index.html, sw.js): on Android and computers, the app's "Turn on notifications" comes here. After one
+  tap it asks for notifications, subscribes with `vapidPublicKey` and goes straight back to the app (`#push=...`).
+  iPhones need none of this: the app added to the Home Screen subscribes itself (Declarative Web Push, iOS 18.4+).
+- `switch/push/cp-send.js` with `.github/workflows/homepulse-campuspress-reminders.yml`: every 5 minutes, at most once
+  per UK clock hour, it reads the locked reminder records from the site's public page `app-test-remind/`, opens them
+  with a key derived from `VAPID_PRIVATE_KEY` (`switch/push/remkey.js`; no other secret), and sends the reminders with
+  the same rules as `send.js` (home hours, not within 45 minutes of a check-in, not paused, until `studyEnd`).
+  `SELFTEST=1 node cp-send.js` checks the rules. "Run workflow" with a participant ID sends that participant a test
+  reminder now (untick "Only log").
