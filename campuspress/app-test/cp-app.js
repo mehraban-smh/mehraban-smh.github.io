@@ -35,7 +35,10 @@ Object.assign(CY, {
   'Reminders could not be turned on': 'Doedd dim modd troi’r nodiadau atgoffa ymlaen',
   'Please try again. If it keeps happening, email the research team.': 'Rhowch gynnig arall arni. Os yw’n digwydd o hyd, anfonwch e-bost at y tîm ymchwil.',
   'Reminders need iOS 18.4 or later': 'Mae angen iOS 18.4 neu fersiwn mwy diweddar ar gyfer nodiadau atgoffa',
-  'Reminders not arriving? Check them': 'Dim nodiadau atgoffa? Gwiriwch nhw'
+  'Reminders not arriving? Check them': 'Dim nodiadau atgoffa? Gwiriwch nhw',
+  'Notifications are allowed': 'Mae hysbysiadau wedi’u caniatáu',
+  'Your reminders will start as soon as you&rsquo;ve joined the study or signed in.':
+    'Bydd eich nodiadau atgoffa’n dechrau cyn gynted ag y byddwch chi wedi ymuno â’r astudiaeth neu wedi mewngofnodi.'
 });
 
 /* ---- what the reminder sender needs to know: the schedule ---- */
@@ -105,7 +108,19 @@ PUSH.sync = async function(changes){
   return { found:true, enabled:true, paused_until: st.paused_until, settled_at:null };
 };
 
-/* ---- back from the reminders page (Android, computers) ---- */
+/* ---- back from the reminders page (Android, computers) ----
+ * Notifications allowed before joining or signing in (the reminders page opened on its own, say): the subscription
+ * waits on this phone (CP_PENDING_KEY) and the reminders start as soon as the participant has joined or signed in. */
+const CP_PENDING_KEY = 'switch_cp_pending_sub';
+function usePendingSub(){
+  let p = null; try{ p = JSON.parse(LS.get(CP_PENDING_KEY) || 'null'); }catch(e){}
+  if(!p || !p.sub || !PARTICIPANT || !SWITCH.key()) return false;
+  LS.del(CP_PENDING_KEY);
+  if(PUSH.ios || !(Date.now() - p.at < 24 * 3600000)) return false;
+  LS.set('switch_push','on'); LS.del('switch_push_lost'); LS.del(CP_NO_PUSH_KEY);
+  quiet(CPX.subscribed(p.sub, 'web', remState()));
+  return true;
+}
 let CP_PUSH_NEWS = null;
 (function(){
   const b = CPX.pushBack();
@@ -113,17 +128,24 @@ let CP_PUSH_NEWS = null;
   if(b.v.startsWith('ok.')){
     let sub = null;
     try{ sub = JSON.parse(new TextDecoder().decode(b64ToBytes(b.v.slice(3)))); }catch(e){}
-    if(sub && sub.endpoint && sub.keys && PARTICIPANT && SWITCH.key()){
-      LS.set('switch_push','on'); LS.del('switch_push_lost');
-      quiet(CPX.subscribed(sub, 'web', remState()));
-      CP_PUSH_NEWS = 'on'; return;
+    if(sub && sub.endpoint && sub.keys){
+      if(PARTICIPANT && SWITCH.key()){
+        LS.set('switch_push','on'); LS.del('switch_push_lost'); LS.del(CP_PENDING_KEY);
+        quiet(CPX.subscribed(sub, 'web', remState()));
+        CP_PUSH_NEWS = 'on'; return;
+      }
+      LS.set(CP_PENDING_KEY, JSON.stringify({ sub, at: Date.now() }));
+      CP_PUSH_NEWS = 'later'; return;
     }
   }
   if(b.v === 'unsupported') LS.set(CP_NO_PUSH_KEY, '1');      // checking in goes ahead without reminders, as on such phones before
   CP_PUSH_NEWS = b.v === 'denied' || b.v === 'dismissed' ? 'denied' : b.v === 'unsupported' ? 'unsupported' : 'error';
 })();
+const signedIn0 = signedIn;
+signedIn = async function(r){ await signedIn0(r); usePendingSub(); };
 if(CP_PUSH_NEWS) setTimeout(() => {
   if(CP_PUSH_NEWS === 'on') showToast({ title:tr('Reminders are on'), sub:tr('You&rsquo;ll get a reminder each hour you&rsquo;re at home, unless you&rsquo;ve just checked in.'), kind:'info', ms:7000 });
+  else if(CP_PUSH_NEWS === 'later') showToast({ title:tr('Notifications are allowed'), sub:tr('Your reminders will start as soon as you&rsquo;ve joined the study or signed in.'), kind:'info', ms:9000 });
   else if(CP_PUSH_NEWS === 'denied') showToast({ title:tr('Notifications were not allowed'), sub:tr('Allow them in your browser&rsquo;s settings for the reminders page, then tap Turn on notifications again.'), kind:'info', ms:9000 });
   else if(CP_PUSH_NEWS === 'unsupported') showToast({ title:tr('Reminders aren&rsquo;t available here'), sub:tr('Use Chrome on Android or Safari on iPhone'), kind:'info', ms:9000 });
   else showToast({ title:tr('Reminders could not be turned on'), sub:tr('Please try again. If it keeps happening, email the research team.'), kind:'info', ms:9000 });
