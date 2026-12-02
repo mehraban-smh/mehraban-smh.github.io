@@ -1,0 +1,243 @@
+/* HomePulse on the University's CampusPress site - the hourly reminder sender (switch/push/cp-send.js).
+ *
+ * The app on CampusPress (homepulse.swansea.ac.uk/app-test/) keeps no database here. With every reminder setting and
+ * every check-in it leaves a LOCKED record in its form's "reminder" column; the site lists that column, and nothing
+ * else, on a public page (REMIND_URL). This script reads the page, opens the records with the reminder key (derived
+ * from VAPID_PRIVATE_KEY, see remkey.js), rebuilds each participant's state, and sends a Web Push reminder to each
+ * one who is due. It stores nothing: every run starts again from the page.
+ *
+ * The rules are those of send.js (the reminders of the website version):
+ *   - the study has not ended (studyEnd in config.js: none after that day, UK time),
+ *   - reminders are on and not paused ("Not right now" in the app; a pause is never longer than 24 hours),
+ *   - at least checkinGapMin (45) minutes since the participant's last check-in,
+ *   - the phone's local time (its own time zone) is inside the participant's home hours: the weekday or weekend
+ *     window, or the optional second window; a run in the first few minutes of the hour is judged at the top of it.
+ * One reminder per participant per run. The workflow (.github/workflows/homepulse-campuspress-reminders.yml) tries
+ * every 5 minutes, because GitHub's scheduler is late or skips runs, and sends only once per UK clock hour (a marker
+ * in the workflow's cache, holding nothing but the hour); with JUDGE_AT_HOUR=1 the home hours are judged at the top
+ * of the hour, so the hour's reminder still goes out when the run is late. The 45-minute rule uses the real time.
+ *
+ * Records (see switch-cp.js): { v: 1, c: ID, k: 'sub' | 'sched' | 'ci', at, dt, ... }
+ *   sub    a phone's push subscription (sub: {endpoint, keys}), with the schedule; pc: the PIN check. The first
+ *          subscription of an ID fixes its PIN check; a later one with another PIN check is ignored.
+ *   sched  the schedule: on, hours (the eight hour fields), tz, paused_until, lang
+ *   ci     a check-in: ts
+ * Only records carrying the token (dt) of an accepted subscription of that ID count; the schedule is the newest
+ * one from the newest subscription's phone. The page lists entries oldest first, which is the order used.
+ *
+ * Secrets: VAPID_PRIVATE_KEY (the same as for send.js). Optional: REMIND_URL, APP_URL, DRY_RUN=1, SELFTEST=1,
+ * JUDGE_AT_HOUR=1, FORCE_PARTICIPANT=<4-digit ID> (a test reminder to that participant now, whatever the rules say).
+ * The logs of a public repository are public: they show counts only, never an ID, a time or an address. */
+const fs = require('fs');
+const path = require('path');
+const { privateFromVapid, open } = require('./remkey');
+
+const MIN = 60000;
+const STUDY_ZONE = 'Europe/London';
+const DEFAULT_HOURS = { weekday_start: '07:00', weekday_end: '22:00', weekend_start: '07:00', weekend_end: '22:00' };
+const toMin = hhmm => { const m = /^(\d{1,2}):(\d{2})(?::\d{2})?$/.exec(String(hhmm || '').trim()); return m ? (+m[1]) * 60 + (+m[2]) : null; };
+const LATE_START_MIN = 5;
+const PUSH_SERVICE = /^https:\/\/(fcm\.googleapis\.com|android\.googleapis\.com|web\.push\.apple\.com|[a-z0-9-]+(\.[a-z0-9-]+)*\.push\.services\.mozilla\.com|[a-z0-9-]+(\.[a-z0-9-]+)*\.notify\.windows\.com)\//;
+const DAY = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+const LAST_MINUTE = 23 * 60 + 59;
+
+/* ---- the phone's clock and home hours: as in send.js ---- */
+const clocks = new Map();
+function clockFor(zone) {
+  if (typeof zone !== 'string' || !zone) return null;
+  if (!clocks.has(zone)) {
+    try { clocks.set(zone, new Intl.DateTimeFormat('en-GB', { timeZone: zone, weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })); }
+    catch (e) { clocks.set(zone, null); }
+  }
+  return clocks.get(zone);
+}
+function localClock(now, tz, fallbackZone) {
+  const zone = (tz && clockFor(tz)) ? tz : (fallbackZone && clockFor(fallbackZone)) ? fallbackZone : STUDY_ZONE;
+  const p = {}; for (const x of clockFor(zone).formatToParts(now)) p[x.type] = x.value;
+  const h = (+p.hour) % 24, m = +p.minute;
+  return { day: DAY[p.weekday], hm: h * 60 + m };
+}
+function insideHomeHours(hours, clock) {
+  const k = clock.day === 0 || clock.day === 6 ? 'weekend' : 'weekday', s = hours || {};
+  let start = toMin(s[k + '_start']) ?? toMin(DEFAULT_HOURS[k + '_start']);
+  let end = toMin(s[k + '_end']) ?? toMin(DEFAULT_HOURS[k + '_end']);
+  if (end <= start) end = LAST_MINUTE;
+  if (end <= start) { start = toMin(DEFAULT_HOURS[k + '_start']); end = toMin(DEFAULT_HOURS[k + '_end']); }
+  if (clock.hm >= start && clock.hm <= end) return true;
+  const start2 = toMin(s[k + '2_start']);
+  let end2 = toMin(s[k + '2_end']);
+  if (end2 === 0) end2 = LAST_MINUTE;
+  return start2 !== null && end2 !== null && start2 < end2 && clock.hm >= start2 && clock.hm <= end2;
+}
+function dayEndsAt(ymd, zone) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(ymd || '').trim());
+  if (!m || !clockFor(zone)) return null;
+  const guess = Date.UTC(+m[1], +m[2] - 1, +m[3] + 1, 0, 0);
+  const p = {}; for (const x of new Intl.DateTimeFormat('en-US', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).formatToParts(new Date(guess))) p[x.type] = x.value;
+  const shown = Date.UTC(+p.year, +p.month - 1, +p.day, (+p.hour) % 24, +p.minute);
+  return new Date(guess - (shown - guess));
+}
+
+/* ---- each participant's state from the records, oldest first ---- */
+const ID = /^\d{4}$/;
+const okSub = s => s && typeof s.endpoint === 'string' && s.endpoint.length <= 2000 && PUSH_SERVICE.test(s.endpoint)
+  && s.keys && typeof s.keys.p256dh === 'string' && s.keys.p256dh.length <= 200 && typeof s.keys.auth === 'string' && s.keys.auth.length <= 100;
+const pickSched = r => ({ on: r.on !== false, hours: r.hours || null, tz: typeof r.tz === 'string' ? r.tz : null,
+  paused_until: r.paused_until || null, at: r.at, lang: r.lang === 'cy' ? 'cy' : 'en' });
+function build(records) {
+  const P = new Map();
+  const get = c => { if (!P.has(c)) P.set(c, { code: c, pc: undefined, tokens: new Set(), dt: null, sub: null, sched: null, lastCi: 0 }); return P.get(c); };
+  for (const r of records) {                       // pass 1: the subscriptions (their tokens, the PIN check)
+    if (!r || r.v !== 1 || !ID.test(r.c) || r.k !== 'sub' || !okSub(r.sub) || typeof r.dt !== 'string') continue;
+    const p = get(r.c);
+    if (p.pc === undefined) p.pc = r.pc || null;
+    else if ((r.pc || null) !== p.pc) continue;   // another PIN than the first subscription's: not theirs
+    p.tokens.add(r.dt); p.dt = r.dt; p.sub = r.sub; p.sched = pickSched(r);
+  }
+  for (const r of records) {                       // pass 2: schedules and check-ins of accepted phones
+    if (!r || r.v !== 1 || !ID.test(r.c) || !P.has(r.c)) continue;
+    const p = P.get(r.c);
+    if (!p.tokens.has(r.dt)) continue;
+    if (r.k === 'sched' && r.dt === p.dt) p.sched = pickSched(r);
+    if (r.k === 'ci') { const t = Date.parse(r.ts); if (t && t > p.lastCi) p.lastCi = t; }
+  }
+  return P;
+}
+
+/* 'send' or why not */
+function decide(p, now, opts) {
+  if (!p.sub) return 'no phone';
+  if (opts.force) return p.code === opts.force ? 'send' : 'not the test participant';   // a test reminder, now
+  if (opts.endsAt && now >= opts.endsAt) return 'the study has ended';
+  const s = p.sched || {};
+  if (s.on === false) return 'reminders off';
+  if (s.paused_until) {
+    const until = Date.parse(s.paused_until), set = Date.parse(s.at) || 0;
+    if (until && now < Math.min(until, (set || now) + 24 * 60 * MIN)) return 'paused';
+  }
+  if (p.lastCi && now - p.lastCi < opts.gap * MIN) return 'checked in recently';
+  // this hour's reminder is judged at the top of the hour (opts.atHour: the workflow's runs, any minute of the
+  // hour); otherwise a run in the first few minutes of the hour is judged at its top, as in send.js
+  const at = opts.atHour || now % (60 * MIN) < LATE_START_MIN * MIN ? new Date(now - now % (60 * MIN)) : new Date(now);
+  if (!insideHomeHours(s.hours, localClock(at, s.tz, opts.zone))) return 'outside home hours';
+  return 'send';
+}
+
+/* ---- the notification: Declarative Web Push (Safari shows it without a service worker; the Android page's
+ * service worker reads the same fields) ---- */
+const WORDS = {
+  en: { title: n => `${n}: how does your home feel?`, body: 'A quick comfort check-in, under a minute.' },
+  cy: { title: n => `${n}: sut mae'ch cartref yn teimlo?`, body: "Cofnodwch sut rydych chi'n teimlo — llai na munud." }
+};
+function payload(lang, appName, appUrl) {
+  const l = lang === 'cy' ? 'cy' : 'en', w = WORDS[l];
+  return { web_push: 8030, notification: { title: w.title(appName), body: w.body, lang: l === 'cy' ? 'cy' : 'en-GB',
+    navigate: appUrl + (appUrl.includes('?') ? '&' : '?') + 'from=push', tag: 'switch-checkin', silent: false } };
+}
+
+/* ---- the page: every locked record in the reminder column ---- */
+async function readRecords(url, key) {
+  const r = await fetch(url + (url.includes('?') ? '&' : '?') + 'hp=' + Date.now(), { headers: { 'Cache-Control': 'no-cache' } });
+  if (!r.ok) throw new Error('reminder page ' + r.status);
+  const html = await r.text();
+  const sealed = html.match(/r1\.[A-Za-z0-9_-]{40,}/g) || [];
+  const recs = sealed.map(s => open(key, s));
+  return { found: sealed.length, records: recs.filter(Boolean), unreadable: recs.filter(x => !x).length };
+}
+
+/* ---- self-check:  SELFTEST=1 node cp-send.js ---- */
+function selfTest() {
+  let bad = 0;
+  const t = (name, got, want) => { if (got !== want) { bad++; console.error(`FAIL ${name}: ${got} (want ${want})`); } };
+  const sub = { endpoint: 'https://web.push.apple.com/x', keys: { p256dh: 'a', auth: 'b' } };
+  const H = { weekday_start: '07:00', weekday_end: '22:00', weekend_start: '09:00', weekend_end: '22:30', weekday2_start: null, weekday2_end: null, weekend2_start: null, weekend2_end: null };
+  const recs = [
+    { v: 1, c: '1234', k: 'sub', at: '2026-12-16T08:00:00Z', dt: 'tA', pc: 'pin1', sub, on: true, hours: H, tz: 'Europe/London', lang: 'en' },
+    { v: 1, c: '1234', k: 'ci', at: '2026-12-16T10:20:00Z', dt: 'tA', ts: '2026-12-16T10:20:00Z' },
+    { v: 1, c: '1234', k: 'ci', at: '2026-12-16T10:30:00Z', dt: 'tX', ts: '2026-12-16T12:59:00Z' },          // not their phone
+    { v: 1, c: '1234', k: 'sub', at: '2026-12-16T10:40:00Z', dt: 'tB', pc: 'pin2', sub, on: true, hours: H },   // another PIN
+    { v: 1, c: '1234', k: 'sched', at: '2026-12-16T10:50:00Z', dt: 'tB', on: false },                         // from that one
+  ];
+  const P = build(recs), p = P.get('1234'), opts = { gap: 45, zone: STUDY_ZONE, endsAt: dayEndsAt('2027-01-15', STUDY_ZONE) };
+  t('wednesday 11:00 (40 min after a check-in)', decide(p, Date.parse('2026-12-16T11:00:00Z'), opts), 'checked in recently');
+  t('wednesday 11:06 (46 min after it)', decide(p, Date.parse('2026-12-16T11:06:00Z'), opts), 'send');
+  t('thursday 09:03 (late run, judged at 09:00)', decide(p, Date.parse('2026-12-17T09:03:00Z'), opts), 'send');
+  t('thursday 06:30', decide(p, Date.parse('2026-12-17T06:30:00Z'), opts), 'outside home hours');
+  t('wednesday 22:00', decide(p, Date.parse('2026-12-16T22:00:00Z'), opts), 'send');
+  t('wednesday 22:04', decide(p, Date.parse('2026-12-16T22:04:00Z'), opts), 'send');                          // judged at 22:00
+  t('wednesday 22:10', decide(p, Date.parse('2026-12-16T22:10:00Z'), opts), 'outside home hours');
+  t('saturday 08:00', decide(p, Date.parse('2026-12-19T08:00:00Z'), opts), 'outside home hours');
+  t('saturday 22:30', decide(p, Date.parse('2026-12-19T22:30:00Z'), opts), 'send');
+  t('after the study', decide(p, Date.parse('2027-01-16T10:00:00Z'), opts), 'the study has ended');
+  t('last day', decide(p, Date.parse('2027-01-15T21:00:00Z'), opts), 'send');
+  const paused = build(recs.concat([{ v: 1, c: '1234', k: 'sched', at: '2026-12-16T12:00:00Z', dt: 'tA', on: true, hours: H, paused_until: '2026-12-16T15:00:00Z' }])).get('1234');
+  t('paused 14:00', decide(paused, Date.parse('2026-12-16T14:00:00Z'), opts), 'paused');
+  t('pause over 15:00', decide(paused, Date.parse('2026-12-16T15:00:00Z'), opts), 'send');
+  const long = build(recs.concat([{ v: 1, c: '1234', k: 'sched', at: '2026-12-16T12:00:00Z', dt: 'tA', on: true, hours: H, paused_until: '2026-12-20T12:00:00Z' }])).get('1234');
+  t('a pause is at most 24 h', decide(long, Date.parse('2026-12-17T13:00:00Z'), opts), 'send');
+  const off = build(recs.concat([{ v: 1, c: '1234', k: 'sched', at: '2026-12-16T12:00:00Z', dt: 'tA', on: false, hours: H }])).get('1234');
+  t('turned off', decide(off, Date.parse('2026-12-16T14:00:00Z'), opts), 'reminders off');
+  const second = build([{ v: 1, c: '2222', k: 'sub', at: '2026-12-16T08:00:00Z', dt: 't', sub, on: true, hours: Object.assign({}, H, { weekday_start: '07:00', weekday_end: '09:00', weekday2_start: '17:00', weekday2_end: '00:00' }), tz: 'Europe/London' }]).get('2222');
+  t('second window 23:30', decide(second, Date.parse('2026-12-16T23:30:00Z'), opts), 'send');
+  t('between windows 12:00', decide(second, Date.parse('2026-12-16T12:00:00Z'), opts), 'outside home hours');
+  const ny = build([{ v: 1, c: '3333', k: 'sub', at: '2026-12-16T08:00:00Z', dt: 't', sub, on: true, hours: H, tz: 'America/New_York' }]).get('3333');
+  t('own time zone (12:00 UTC = 07:00 New York)', decide(ny, Date.parse('2026-12-16T12:00:00Z'), opts), 'send');
+  t('own time zone (11:00 UTC = 06:00 New York)', decide(ny, Date.parse('2026-12-16T11:00:00Z'), opts), 'outside home hours');
+  t('a bad endpoint is no phone', build([{ v: 1, c: '4444', k: 'sub', dt: 't', sub: { endpoint: 'https://evil.example/x', keys: { p256dh: 'a', auth: 'b' } } }]).has('4444'), false);
+  t('test reminder', decide(off, Date.parse('2026-12-16T03:00:00Z'), Object.assign({ force: '1234' }, opts)), 'send');
+  t('test reminder, someone else', decide(off, Date.parse('2026-12-16T12:00:00Z'), Object.assign({ force: '9999' }, opts)), 'not the test participant');
+  t('workflow mode: 22:40 judged at 22:00', decide(p, Date.parse('2026-12-16T22:40:00Z'), Object.assign({ atHour: true }, opts)), 'send');
+  t('workflow mode: 06:50 judged at 06:00', decide(p, Date.parse('2026-12-17T06:50:00Z'), Object.assign({ atHour: true }, opts)), 'outside home hours');
+  console.log(bad ? `${bad} failed` : 'all rules ok');
+  process.exit(bad ? 1 : 0);
+}
+if (process.env.SELFTEST) selfTest();
+
+/* ---- the run ---- */
+async function once(key, opts, webpush) {
+  const now = Date.now();
+  let read;
+  try { read = await readRecords(opts.remindUrl, key); }
+  catch (e) { console.error('Could not read the reminder page:', e.message); return { failed: true }; }
+  const P = build(read.records), tally = {};
+  let sent = 0, gone = 0, failed = 0;
+  for (const p of P.values()) {
+    const why = decide(p, now, opts);
+    tally[why] = (tally[why] || 0) + 1;
+    if (why !== 'send' || opts.dry) continue;
+    try {
+      await webpush.sendNotification(p.sub, JSON.stringify(payload(p.sched && p.sched.lang, opts.appName, opts.appUrl)),
+        { TTL: 1500, urgency: 'high', topic: 'homepulseCheckin', timeout: 15000 });
+      sent++;
+    } catch (e) {
+      if (e.statusCode === 404 || e.statusCode === 410) gone++;
+      else { failed++; console.error('A push failed:', e.statusCode || '', (e.body || e.message || '').toString().slice(0, 120)); }
+    }
+  }
+  console.log(`${new Date(now).toISOString()} records ${read.found} (unreadable ${read.unreadable}), participants ${P.size}:`,
+    JSON.stringify(tally), `sent ${sent}, expired ${gone}, failed ${failed}${opts.dry ? ' (dry run)' : ''}`);
+  return { sent, gone, failed };
+}
+
+async function main() {
+  const config = fs.readFileSync(path.join(__dirname, '..', 'config.js'), 'utf8');
+  const cfgVal = k => (config.match(new RegExp(k + ':\\s*"([^"]*)"')) || [])[1] || '';
+  const cfgNum = k => { const m = config.match(new RegExp(k + ':\\s*(\\d+)')); return m ? +m[1] : null; };
+  const priv = (process.env.VAPID_PRIVATE_KEY || '').trim();
+  if (!/^[A-Za-z0-9_-]{43}$/.test(priv)) { console.error('VAPID_PRIVATE_KEY is missing or not a 43-character key'); process.exit(1); }
+  const pub = cfgVal('vapidPublicKey');
+  const webpush = require('web-push');
+  webpush.setVapidDetails('mailto:s.mehraban2@swansea.ac.uk', pub, priv);
+  const zone = cfgVal('timeZone') || STUDY_ZONE;
+  const opts = {
+    remindUrl: process.env.REMIND_URL || 'https://homepulse.swansea.ac.uk/app-test-remind/',
+    appUrl: process.env.APP_URL || 'https://homepulse.swansea.ac.uk/app-test/',
+    appName: cfgVal('appName') || 'HomePulse', gap: cfgNum('checkinGapMin') || 45, zone,
+    endsAt: dayEndsAt(cfgVal('studyEnd'), zone), dry: process.env.DRY_RUN === '1', atHour: process.env.JUDGE_AT_HOUR === '1',
+    force: /^\d{4}$/.test((process.env.FORCE_PARTICIPANT || '').trim()) ? process.env.FORCE_PARTICIPANT.trim() : ''
+  };
+  const key = privateFromVapid(priv);
+  const r = await once(key, opts, webpush);
+  process.exit(r.failed && !r.sent ? 1 : 0);
+}
+main().catch(e => { console.error(e.message); process.exit(1); });

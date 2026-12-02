@@ -1,0 +1,77 @@
+name: HomePulse on CampusPress - reminders
+
+# The hourly reminders of the check-in app on the University's CampusPress site (homepulse.swansea.ac.uk/app-test/).
+# switch/push/cp-send.js reads the locked reminder records from the site's public reminders page, decides who is
+# due (inside their home hours, not within 45 minutes of a check-in, not paused, the study not over) and sends a Web
+# Push to each of them. It stores nothing; the logs of this public repository show counts only.
+#
+# GitHub's own scheduler is late or skips runs (in September 2026 the backup schedule of push-reminders.yml ran about
+# every four hours), so this tries every 5 minutes and sends once per UK clock hour: after a successful run a
+# marker for that hour goes into the Actions cache (it holds nothing but the hour), and later runs in the same hour
+# stop at once. A run that fails leaves no marker, so the next one tries again.
+# "Run workflow": with a participant ID, sends that participant a test reminder now, whatever the rules say (untick
+# "Only log"); without one, with "Only log" ticked (the default), it decides and logs but sends nothing.
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+    inputs:
+      participant:
+        description: "Send a test reminder now to this participant ID (4 digits)"
+        required: false
+        default: ""
+      dry_run:
+        description: "Only log what would be sent"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: homepulse-campuspress-reminders
+  cancel-in-progress: false
+
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: This hour (UK time)
+        id: hour
+        run: echo "slot=$(TZ=Europe/London date +%Y%m%d%H)" >> "$GITHUB_OUTPUT"
+      - name: Sent already this hour?
+        id: sent
+        if: github.event_name == 'schedule'
+        uses: actions/cache/restore@v4
+        with:
+          path: .reminder-hour
+          key: homepulse-cp-reminders-${{ steps.hour.outputs.slot }}
+          lookup-only: true
+      - uses: actions/checkout@v5
+        if: steps.sent.outputs.cache-hit != 'true'
+      - uses: actions/setup-node@v5
+        if: steps.sent.outputs.cache-hit != 'true'
+        with:
+          node-version: "22"
+      - name: Install web-push
+        if: steps.sent.outputs.cache-hit != 'true'
+        working-directory: switch/push
+        run: npm install --no-audit --no-fund --loglevel=error
+      - name: Send reminders
+        if: steps.sent.outputs.cache-hit != 'true'
+        working-directory: switch/push
+        env:
+          VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && '1' || '' }}
+          FORCE_PARTICIPANT: ${{ github.event_name == 'workflow_dispatch' && inputs.participant || '' }}
+          JUDGE_AT_HOUR: "1"
+        run: node cp-send.js
+      - name: Mark this hour as sent
+        if: github.event_name == 'schedule' && steps.sent.outputs.cache-hit != 'true'
+        run: mkdir -p .reminder-hour && date -u > .reminder-hour/sent
+      - uses: actions/cache/save@v4
+        if: github.event_name == 'schedule' && steps.sent.outputs.cache-hit != 'true'
+        with:
+          path: .reminder-hour
+          key: homepulse-cp-reminders-${{ steps.hour.outputs.slot }}
