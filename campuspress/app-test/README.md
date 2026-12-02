@@ -10,5 +10,5 @@ site's own HomePulse form (Formidable) instead of the study database. Nothing he
 
     python campuspress/app-test/make_cpapp.py switch https://sites.swansea.ac.uk/homepulse/ campuspress/app-test
 
-Pages on the site: `app-test/` (the app), `app-test-store/` (the form), `app-test-race/` (the race board),
+Pages on the site (https://homepulse.swansea.ac.uk/): `app-test/` (the app), `app-test-store/` (the form), `app-test-race/` (the race board),
 `app-test-team/` (private, the team page).

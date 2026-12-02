@@ -1,7 +1,7 @@
 """The HomePulse check-in app and the research team page as CampusPress page contents.
 usage: python make_cpapp.py <switch folder> <site base url> <out folder> [--form=3] [--fields=10,11,12,13,14]
 
-<site base url> is the CampusPress site, e.g. https://sites.swansea.ac.uk/homepulse/ ; the pages it expects there:
+<site base url> is the CampusPress site, e.g. https://homepulse.swansea.ac.uk/ ; the pages it expects next to the app:
   app-test/        the app (out/app-page.html)
   app-test-store/  the HomePulse form, [formidable id=3]: the app posts its entries there
   app-test-race/   [formresults id=3 fields="14"]: the anonymous race board
@@ -30,7 +30,7 @@ for k, v in [('supabaseUrl', 'cp'), ('supabaseAnonKey', 'cp'), ('vapidPublicKey'
     assert n == 1, k
 ver = re.search(r'appVersion:\s*"([^"]+)"', conf).group(1)
 conf, n = re.subn(r'appVersion:\s*"[^"]+"', 'appVersion: "%s-cp", cp: %s' % (ver, json.dumps(
-    {'store': BASE + 'app-test-store/', 'race': BASE + 'app-test-race/', 'fields': FIELDS})), conf)
+    {'store': '../app-test-store/', 'race': '../app-test-race/', 'fields': FIELDS})), conf)
 assert n == 1
 
 # ---- the app: index.html's body, its styles and scripts in order ----

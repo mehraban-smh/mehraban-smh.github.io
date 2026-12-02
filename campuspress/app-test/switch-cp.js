@@ -15,8 +15,12 @@
  *   The participant ID is made from the number of the joining entry (codeOf): numbers never repeat, so neither do
  *   IDs (for the first 9000 entries of the form). The runner name comes from the same number (aliasOf). */
 (function () {
-  const S = window.SWITCH, cfg = S && S.cfg, CP = cfg && cfg.cp;
-  if (!CP) return;
+  const S = window.SWITCH, cfg = S && S.cfg, CP0 = cfg && cfg.cp;
+  if (!CP0) return;
+  /* the form's and the race board's pages, next to the app's own page on whichever address the site is opened at
+   * (homepulse.swansea.ac.uk for visitors, sites.swansea.ac.uk/homepulse for a signed-in editor) */
+  const here = location.origin + (location.pathname.endsWith('/') ? location.pathname : location.pathname + '/');
+  const CP = Object.assign({}, CP0, { store: new URL(CP0.store, here).href, race: new URL(CP0.race, here).href });
   const LS = {
     get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
     set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} },
