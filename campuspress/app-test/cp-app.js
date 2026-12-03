@@ -1,8 +1,8 @@
 /* ---------- the CampusPress version (sites.swansea.ac.uk/homepulse) ----------
  * Put in by make_cpapp.py just before the app starts.
  *
- * Reminders: the same hourly push reminders as the website version (inside the participant's home hours, never
- * within 45 minutes of a check-in, not while paused, until the study ends), sent by the reminder sender
+ * Reminders: the same hourly push reminders as the website version (inside the participant's home hours, none for an
+ * o'clock time less than 55 minutes after a check-in, not while paused, until the study ends), sent by the reminder sender
  * (switch/push/cp-send.js, run by GitHub Actions) from the locked records this app leaves on the site
  * (switch-cp.js: subscribed(), schedule(), and a record with every check-in). PUSH keeps the app's own screens and
  * flows ('on', 'off', 'blocked', 'install', 'unsupported'); only how a phone subscribes changes:
@@ -38,7 +38,21 @@ Object.assign(CY, {
   'Reminders not arriving? Check them': 'Dim nodiadau atgoffa? Gwiriwch nhw',
   'Notifications are allowed': 'Mae hysbysiadau wedi’u caniatáu',
   'Your reminders will start as soon as you&rsquo;ve joined the study or signed in.':
-    'Bydd eich nodiadau atgoffa’n dechrau cyn gynted ag y byddwch chi wedi ymuno â’r astudiaeth neu wedi mewngofnodi.'
+    'Bydd eich nodiadau atgoffa’n dechrau cyn gynted ag y byddwch chi wedi ymuno â’r astudiaeth neu wedi mewngofnodi.',
+  '{n} check-in is waiting to be sent|{n} check-ins are waiting to be sent': { one:'{n} cofnod yn aros i gael ei anfon',
+    two:'{n} gofnod yn aros i gael eu hanfon', few:'{n} chofnod yn aros i gael eu hanfon', many:'{n} chofnod yn aros i gael eu hanfon',
+    other:'{n} cofnod yn aros i gael eu hanfon' },
+  'They&rsquo;re safe on this phone and are sent by themselves. You can also tap Send now.':
+    'Maen nhw’n ddiogel ar y ffôn hwn ac yn cael eu hanfon yn awtomatig. Gallwch chi hefyd dapio Anfon nawr.',
+  'Send now': 'Anfon nawr',
+  'Check-ins sent': 'Cofnodion wedi’u hanfon',
+  'Not sent yet': 'Heb eu hanfon eto',
+  'The University site asked to try again later. Your check-ins are safe on this phone.':
+    'Gofynnodd gwefan y Brifysgol am roi cynnig arall arni nes ymlaen. Mae’ch cofnodion yn ddiogel ar y ffôn hwn.',
+  'This app is protected by reCAPTCHA and the Google {privacy} and {terms} apply.':
+    'Mae’r ap hwn wedi’i ddiogelu gan reCAPTCHA, ac mae {privacy} a {terms} Google yn berthnasol.',
+  'Privacy Policy': 'Polisi Preifatrwydd',
+  'Terms of Service': 'Telerau Gwasanaeth'
 });
 
 /* ---- what the reminder sender needs to know: the schedule ---- */
@@ -163,12 +177,62 @@ remindersSection = function(){
 };
 
 /* ---- one phone for the study: Settings and Sign in say so ---- */
+const rcNotice = () => `<p class="note cp-rc">${tr('This app is protected by reCAPTCHA and the Google {privacy} and {terms} apply.', {
+  privacy: `<a href="https://policies.google.com/privacy" target="_blank" rel="noopener">${tr('Privacy Policy')}</a>`,
+  terms: `<a href="https://policies.google.com/terms" target="_blank" rel="noopener">${tr('Terms of Service')}</a>` })}</p>`;
 const settings0 = SCREENS.settings;
 SCREENS.settings = () => {
   const note = `<p class="note">${tr('To sign in on another phone or tablet, you need your participant ID and your PIN.')}</p>`;
   return settings0().replace(note, `<p class="note">${tr('Please use {app} on this phone for the whole study: your check-ins and points are kept on it.', { app: APP })}</p>`)
-    .replace(`<section class="card about"><b class="card-t">${tr('About')}</b>`, `<section class="card about"><b class="card-t">${tr('About')}</b><p class="note"><b>${tr('Test version on the University site')}</b></p>`);
+    .replace(`<section class="card about"><b class="card-t">${tr('About')}</b>`, `<section class="card about"><b class="card-t">${tr('About')}</b><p class="note"><b>${tr('Test version on the University site')}</b></p>`)
+    .replace(/<\/section>\s*$/, rcNotice() + '</section>');
 };
+const welcome0 = SCREENS.welcome;
+SCREENS.welcome = () => welcome0().replace(/<\/div><\/div>\s*$/, rcNotice() + '</div></div>');
 const signin0 = SCREENS.signin;
 SCREENS.signin = () => signin0().replace('<div class="actions"><button class="btn primary" type="button" data-act="signin">',
   `<p class="note">${tr('Please sign in on the phone you joined on: your check-ins and points are kept there.')}</p><div class="actions"><button class="btn primary" type="button" data-act="signin">`);
+
+/* ---- when the site refuses an entry ----
+ * The University site checks each entry from someone who is not signed in with Google reCAPTCHA, which now and then
+ * refuses a real person (switch-cp.js). Nothing is lost: check-ins wait in the app's queue, other entries in the
+ * outbox. They are tried again on the next tap or key press in the app (at most every 20 seconds), every minute while
+ * the app is open, and when it comes back to the screen. Check-ins waiting more than two minutes show on Today, with
+ * Send now. */
+const CP_RETRY_MS = 20000, CP_NOTE_AFTER_MS = 2 * 60000;
+let cpLastTry = 0, cpNoteShown = false;
+const cpWaiting = () => PARTICIPANT ? SWITCH.pending().filter(r => r.participant === PARTICIPANT && !isHeld(r)) : [];
+const cpOverdue = () => cpWaiting().filter(r => Date.now() - (Date.parse(r.ts) || 0) > CP_NOTE_AFTER_MS).length;
+const cpNoteChanged = () => S.screen === 'today' && !sheetUp() && (cpOverdue() > 0) !== cpNoteShown;
+function cpRetry(force){
+  if(!PARTICIPANT || !SWITCH.key() || document.hidden || navigator.onLine === false) return null;
+  if(!cpWaiting().length && !CPX.outboxSize()) return null;
+  if(!force && Date.now() - cpLastTry < CP_RETRY_MS) return null;
+  cpLastTry = Date.now();
+  return flushPending().catch(() => {}).then(() => CPX.flushOutbox().catch(() => {}))
+    .then(() => { refreshSync(); if(cpNoteChanged()) rerender(); });
+}
+document.addEventListener('pointerdown', e => { if(!(e.target && e.target.closest && e.target.closest('[data-cpact]'))) cpRetry(false); }, { capture:true, passive:true });
+document.addEventListener('keydown', () => { cpRetry(false); }, { capture:true });
+setInterval(() => { if(document.hidden) return; cpRetry(false); if(cpNoteChanged()) rerender(); }, 60000);
+document.addEventListener('click', e => {
+  const b = e.target && e.target.closest && e.target.closest('[data-cpact="send-now"]'); if(!b) return;
+  b.disabled = true;
+  Promise.resolve(cpRetry(true)).then(() => {
+    const left = cpWaiting().length;
+    showToast(left ? { title:tr('Not sent yet'), sub:tr('The University site asked to try again later. Your check-ins are safe on this phone.'), kind:'info', ms:7000 }
+      : { title:tr('Check-ins sent'), kind:'info', ms:4000 });
+    if(S.screen === 'today' && !sheetUp()) rerender();
+  });
+});
+const today0 = SCREENS.today;
+SCREENS.today = () => {
+  const html = today0(), n = cpOverdue();
+  cpNoteShown = n > 0;
+  if(!n) return html;
+  const note = `<div class="msg warn cp-wait" role="status">${ic('alert')}<div><b>${trn(n, '{n} check-in is waiting to be sent', '{n} check-ins are waiting to be sent')}</b>
+    <span>${tr('They&rsquo;re safe on this phone and are sent by themselves. You can also tap Send now.')}</span>
+    <button class="btn secondary sm" type="button" data-cpact="send-now">${ic('refresh')} ${tr('Send now')}</button></div></div>`;
+  const i = html.indexOf('<button class="cta');
+  return i < 0 ? note + html : html.slice(0, i) + note + html.slice(i);
+};

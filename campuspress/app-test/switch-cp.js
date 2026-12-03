@@ -35,7 +35,8 @@
   const F = CP.fields;                              // the form's field numbers: kind, participant, device, data, race, reminder
   const K = { profile: 'switch_cp_profile', sent: 'switch_cp_sent', rows: 'switch_cp_rows', outbox: 'switch_cp_outbox',
     pin: 'switch_cp_pin', device: 'switch_cp_device', join: 'switch_cp_join', tries: 'switch_cp_tries',
-    dt: 'switch_cp_rem_token', remLast: 'switch_cp_rem_last', pushBack: 'switch_cp_push_back' };
+    dt: 'switch_cp_rem_token', remLast: 'switch_cp_rem_last', pushBack: 'switch_cp_push_back',
+    rc: 'switch_cp_rc', refused: 'switch_cp_refused' };
   const STORE_KEY = 'switch_comfort_proto_v1';      // the app's own check-ins on this phone
 
   /* ---- participant ID and runner name from the joining entry's number ---- */
@@ -120,12 +121,18 @@
     const fields = [];
     f.querySelectorAll('input, textarea').forEach(i => { if (i.name) fields.push([i.name, i.type === 'hidden' ? i.value : '']); });
     const m = /recaptcha\/api\.js\?render=([\w-]+)/.exec(html);
-    return { fields, token: f.getAttribute('data-token'), sitekey: m ? m[1] : null,
-      captcha: !!f.querySelector('[name="item_meta[cp-recaptcha]"]') };
+    const captcha = !!f.querySelector('[name="item_meta[cp-recaptcha]"]');
+    if (captcha && m) LS.set(K.rc, m[1]); else if (!captcha) LS.del(K.rc);   // for loading it early next time
+    return { fields, token: f.getAttribute('data-token'), sitekey: m ? m[1] : null, captcha };
   }
+  /* The site checks a visitor's entry with Google reCAPTCHA, which now and then refuses a real person ("This
+   * submission could not be verified"): such a refusal comes back with verify: true, and the entry stays where it was
+   * (the app's queue, or the outbox below) to be sent again. The number of refusals since the last entry that went
+   * through goes into the next one's data (refused), so the team can see how often it happens. */
   async function send(kind, participant, data, race, rem, again) {
     const sealed = rem && F.reminder && CP.remKey ? await seal(rem) : '';
     const f = await freshForm();
+    const refused = Number(LS.get(K.refused)) || 0;
     const fd = new FormData();
     f.fields.forEach(([n, v]) => fd.append(n, v));
     if (f.token) fd.set('antispam_token', f.token);
@@ -133,7 +140,7 @@
     fd.set('item_meta[' + F.kind + ']', kind);
     fd.set('item_meta[' + F.participant + ']', participant || '');
     fd.set('item_meta[' + F.device + ']', device());
-    fd.set('item_meta[' + F.data + ']', 'b64:' + utf8b64(JSON.stringify(Object.assign({ v: cfg.appVersion || '', sent: now() }, data || {}))));
+    fd.set('item_meta[' + F.data + ']', 'b64:' + utf8b64(JSON.stringify(Object.assign({ v: cfg.appVersion || '', sent: now() }, refused ? { refused } : {}, data || {}))));
     fd.set('item_meta[' + F.race + ']', race ? JSON.stringify(race) : '');
     if (F.reminder) fd.set('item_meta[' + F.reminder + ']', sealed);
     if (f.captcha) {
@@ -145,12 +152,14 @@
     try { r = await fetch(CP.store, { method: 'POST', body: fd, credentials: 'same-origin' }); } catch (e) { throw offline(); }
     const html = await r.text();
     const m = /HPOK\s*(\d+)\s*HPEND/.exec(html);
-    if (m) return { ok: true, id: Number(m[1]) };
+    if (m) { LS.del(K.refused); return { ok: true, id: Number(m[1]) }; }
     const doc = new DOMParser().parseFromString(html, 'text/html');
     const err = Array.from(doc.querySelectorAll('.frm_error_style, .frm_error')).map(e => e.textContent.trim()).filter(Boolean).join(' ')
       .replace(/^There was a problem with your submission\.\s*Errors are marked below\.\s*/i, '');
+    const verify = /could not be verified/i.test(err);
+    if (verify) LS.set(K.refused, String(refused + 1));
     if (!again && r.ok) return send(kind, participant, data, race, rem, true);   // once more with a new copy of the form
-    return { ok: false, status: r.status || 400, text: err || 'The study site did not accept this (' + r.status + ')' };
+    return { ok: false, status: r.status || 400, text: err || 'The study site did not accept this (' + r.status + ')', verify };
   }
 
   /* ---- what this phone holds ---- */
@@ -239,7 +248,7 @@
 
   /* ---- the calls the app makes ---- */
   Object.assign(S, {
-    cp: { codeOf, entryOf, aliasOf, flushOutbox, queueOut,
+    cp: { codeOf, entryOf, aliasOf, flushOutbox, queueOut, outboxSize: () => (LS.json(K.outbox) || []).length,
       /* Reminders. subscribed(): this phone's push subscription (from window.pushManager on an iPhone Home Screen app,
        * or from the reminders page on Android) with the schedule; it gets a new phone token and is sent at once.
        * schedule(state): the schedule ({ on, hours, tz, paused_until, lang }) when it differs from the last one sent.
@@ -366,4 +375,11 @@
 
   window.addEventListener('online', quietFlush);
   setTimeout(quietFlush, 4000);
+  /* reCAPTCHA (visitors only) judges the whole visit, so it is loaded as the app opens, not at the moment of sending:
+   * having seen nothing of the visit, it is more likely to refuse a real person. */
+  setTimeout(() => {
+    const k = LS.get(K.rc);
+    if (k) { recaptcha(k).catch(() => {}); return; }
+    freshForm().then(f => { if (f.captcha && f.sitekey) recaptcha(f.sitekey).catch(() => {}); }).catch(() => {});
+  }, 600);
 })();
