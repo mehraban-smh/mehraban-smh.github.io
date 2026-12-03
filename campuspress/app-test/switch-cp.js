@@ -222,6 +222,10 @@
     const rows = new Map();
     entries.forEach(({ kind, data: d }) => {
       if (!d || typeof d !== 'object') return;
+      if (kind === 'join') {             // the answers as given when joining (an entry locked afterwards by the research team)
+        prof = { home: d.home || null, lang: d.lang || null, joined: d.sent || null };
+        ['gender', 'age_band', 'height_band', 'weight_band', 'sensitivity', 'email'].forEach(k => { if (d[k] !== undefined) prof[k] = d[k]; });
+      }
       if (d.full && typeof d.full === 'object') prof = Object.assign({}, d.full);
       else if (kind === 'profile' && prof) { Object.assign(prof, d.fields || {}); if (d.home && typeof d.home === 'object') prof.home = d.home; }
       if (kind === 'checkin' && d.client_id) {
