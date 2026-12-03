@@ -95,8 +95,11 @@
     try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
   })();
 
-  /* ---- sending one entry to the form ---- */
-  let rcLoad = null;
+  /* ---- sending one entry to the form ----
+   * reCAPTCHA scores a visit by what it has seen of it, so it is loaded when the app opens (below) and never asked for
+   * a token in its first RC_SETTLE_MS: an entry sent the moment the app opens (one left from last time) waits a little. */
+  const RC_SETTLE_MS = 8000;
+  let rcLoad = null, rcAt = 0;
   function recaptcha(key) {
     if (!rcLoad) rcLoad = new Promise((res, rej) => {
       if (window.grecaptcha && window.grecaptcha.execute) return res();
@@ -104,7 +107,7 @@
       s.src = 'https://www.google.com/recaptcha/api.js?render=' + encodeURIComponent(key);
       s.async = true; s.onload = () => res(); s.onerror = () => { rcLoad = null; rej(offline()); };
       document.head.appendChild(s);
-    }).then(() => new Promise(res => window.grecaptcha.ready(() => res(window.grecaptcha))));
+    }).then(() => new Promise(res => window.grecaptcha.ready(() => { if (!rcAt) rcAt = Date.now(); res(window.grecaptcha); })));
     return rcLoad;
   }
   /* A fresh copy of the form for every entry: its hidden fields (the form's own security values) are filled in by the
@@ -145,7 +148,8 @@
     if (F.reminder) fd.set('item_meta[' + F.reminder + ']', sealed);
     if (f.captcha) {
       if (!f.sitekey) throw new Error('The study form could not be checked');
-      const g = await recaptcha(f.sitekey);
+      const g = await recaptcha(f.sitekey), wait = rcAt + RC_SETTLE_MS - Date.now();
+      if (wait > 0) await new Promise(res => setTimeout(res, wait));
       fd.set('item_meta[cp-recaptcha]', await g.execute(f.sitekey, { action: 'formidable' }));
     }
     let r;
@@ -158,7 +162,8 @@
       .replace(/^There was a problem with your submission\.\s*Errors are marked below\.\s*/i, '');
     const verify = /could not be verified/i.test(err);
     if (verify) LS.set(K.refused, String(refused + 1));
-    if (!again && r.ok) return send(kind, participant, data, race, rem, true);   // once more with a new copy of the form
+    // once more with a new copy of the form (not after a reCAPTCHA refusal: the app tries those again a little later)
+    if (!again && r.ok && !verify) return send(kind, participant, data, race, rem, true);
     return { ok: false, status: r.status || 400, text: err || 'The study site did not accept this (' + r.status + ')', verify };
   }
 

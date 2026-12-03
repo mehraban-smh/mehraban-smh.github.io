@@ -51,6 +51,10 @@ Object.assign(CY, {
     'Gofynnodd gwefan y Brifysgol am roi cynnig arall arni nes ymlaen. Mae’ch cofnodion yn ddiogel ar y ffôn hwn.',
   'This app is protected by reCAPTCHA and the Google {privacy} and {terms} apply.':
     'Mae’r ap hwn wedi’i ddiogelu gan reCAPTCHA, ac mae {privacy} a {terms} Google yn berthnasol.',
+  'Sent to the study': 'Wedi’i anfon i’r astudiaeth',
+  'Sending to the study&hellip;': 'Wrthi’n ei anfon i’r astudiaeth&hellip;',
+  'Not sent yet. It&rsquo;s safe on this phone, and the app keeps trying by itself.':
+    'Heb ei anfon eto. Mae’n ddiogel ar y ffôn hwn, ac mae’r ap yn dal i geisio ei anfon yn awtomatig.',
   'Privacy Policy': 'Polisi Preifatrwydd',
   'Terms of Service': 'Telerau Gwasanaeth'
 });
@@ -236,3 +240,38 @@ SCREENS.today = () => {
   const i = html.indexOf('<button class="cta');
   return i < 0 ? note + html : html.slice(0, i) + note + html.slice(i);
 };
+
+/* Right after a check-in, and whenever a try is refused, the app does not wait for the next minute or tap: it tries
+ * again after 20, 45 and 90 seconds (then every minute, as above). A new check-in or coming back to the app starts
+ * that again. The thank-you screen shows whether the check-in has reached the study: sending, sent, or not sent yet. */
+const CP_SOON_MS = [20000, 45000, 90000];
+let cpSoon = null, cpSoonStep = 0, cpSending = 0;
+function cpSendHTML(){
+  const l = votes()[0];
+  if(!SWITCH.live || !l) return '';
+  if(l.synced) return `${ic('checkc','inl')} ${tr('Sent to the study')}`;
+  if(!SWITCH.pending().some(r => r.client_id === l.id)) return '';
+  if(HELD.has(l.id) || cpSending) return `${ic('refresh','inl')} ${tr('Sending to the study&hellip;')}`;
+  return `${ic('alert','inl')} ${tr('Not sent yet. It&rsquo;s safe on this phone, and the app keeps trying by itself.')}
+    <button class="btn link sm" type="button" data-cpact="send-now">${tr('Send now')}</button>`;
+}
+function cpSendLine(){ $$('[data-cpsend]').forEach(el => { el.innerHTML = cpSendHTML(); }); }
+const done0 = SCREENS.done;
+SCREENS.done = () => {
+  const html = done0(), line = `<p class="note cp-send" data-cpsend role="status" aria-live="polite">${cpSendHTML()}</p>`;
+  const i = html.indexOf('<div class="actions">');
+  return i < 0 ? html + line : html.slice(0, i) + line + html.slice(i);
+};
+const flushPending0 = flushPending;
+flushPending = async function(){
+  cpSending++; cpSendLine();
+  try { return await flushPending0(); }
+  finally {
+    cpSending--; cpSendLine();
+    if(!cpWaiting().length){ cpSoonStep = 0; clearTimeout(cpSoon); cpSoon = null; }
+    else if(!cpSoon && cpSoonStep < CP_SOON_MS.length) cpSoon = setTimeout(() => { cpSoon = null; cpRetry(true); }, CP_SOON_MS[cpSoonStep++]);
+  }
+};
+const hold0 = hold;
+hold = row => { cpSoonStep = 0; hold0(row); setTimeout(cpSendLine, 0); };
+document.addEventListener('visibilitychange', () => { if(!document.hidden) cpSoonStep = 0; });
