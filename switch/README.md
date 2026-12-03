@@ -427,8 +427,10 @@ have a service worker or run anything on a timer, so two small parts of its remi
 - `switch/remind/` (index.html, sw.js): on Android and computers, the app's "Turn on notifications" comes here. After one
   tap it asks for notifications, subscribes with `vapidPublicKey` and goes straight back to the app (`#push=...`).
   iPhones need none of this: the app added to the Home Screen subscribes itself (Declarative Web Push, iOS 18.4+).
-- `switch/push/cp-send.js` with `.github/workflows/homepulse-campuspress-reminders.yml`: every 5 minutes, at most once
-  per UK clock hour, it reads the locked reminder records from the site's public page `app-test-remind/`, opens them
+- `switch/push/cp-send.js` with `.github/workflows/homepulse-campuspress-reminders.yml`: a minute or two past each hour
+  (it starts when `push-reminders.yml` or `homecomfort-ny-reminders.yml`, which the Supabase clocks start on the hour,
+  finishes; GitHub's own schedule, every 5 minutes, is only a backup and did not run once in the first day), at most
+  once per UK clock hour, it reads the locked reminder records from the site's public page `app-test-remind/`, opens them
   with a key derived from `VAPID_PRIVATE_KEY` (`switch/push/remkey.js`; no other secret), and sends the reminders with
   the same rules as `send.js` (home hours, not within 45 minutes of a check-in, not paused, until `studyEnd`).
   `SELFTEST=1 node cp-send.js` checks the rules. "Run workflow" with a participant ID sends that participant a test
