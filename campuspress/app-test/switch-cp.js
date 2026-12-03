@@ -5,8 +5,11 @@
  *   Saving. Joining, every check-in, changes to the profile, signing in again and the reminder settings are each
  *   sent as one entry of the site's HomePulse form (Formidable), posted to the form's page (cp.store) the way the
  *   form itself submits it. Only the site's administrators (the research team) can read the entries. The answers go
- *   into the form's "data" field as base64 of their JSON: WordPress removes backslashes and tags from what is
- *   posted, which would break the JSON.
+ *   into the form's "data" field as "x:" and the hex of their JSON (UTF-8): WordPress removes backslashes and tags
+ *   from what is posted, which would break the JSON, and the form's spam check (Formidable's denylist) refuses an
+ *   entry holding any of some 66,000 short spam words anywhere in it, which long base64 text holds by chance (one
+ *   check-in in four); none of those words can be made of 0-9 and a-f. Entries from before 3 Dec 2026 have "b64:" and
+ *   base64 instead.
  *
  *   Reminders. What the hourly reminder sender needs (the phone's push subscription, home hours, time zone, pause,
  *   and the time of each check-in) also goes into the form's "reminder" field, locked so that only the sender can
@@ -59,7 +62,8 @@
   const now = () => new Date().toISOString();
   const rnd = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); return Array.from(a, b => b.toString(16).padStart(2, '0')).join(''); };
   const device = () => { let d = LS.get(K.device); if (!d) { d = 'd' + rnd(6); LS.set(K.device, d); } return d; };
-  const utf8b64 = s => { const b = new TextEncoder().encode(s); let bin = ''; for (let i = 0; i < b.length; i += 0x8000) bin += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(bin); };
+  const utf8hex = s => Array.from(new TextEncoder().encode(s), b => b.toString(16).padStart(2, '0')).join('');
+  const unhex = s => new TextDecoder().decode(Uint8Array.from(s.match(/../g) || [], h => parseInt(h, 16)));
   async function sha256(s) { const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)); return Array.from(new Uint8Array(h), b => b.toString(16).padStart(2, '0')).join(''); }
   const pinCheck = (code, pin) => sha256('homepulse|' + code + '|' + pin);
   const weakPin = p => /^(\d)\1{3}$/.test(p) || ['1234', '4321', '0123', '9876', '1212', '2580'].includes(p);
@@ -159,7 +163,7 @@
     fd.set('item_meta[' + F.kind + ']', kind);
     fd.set('item_meta[' + F.participant + ']', participant || '');
     fd.set('item_meta[' + F.device + ']', device());
-    fd.set('item_meta[' + F.data + ']', 'b64:' + utf8b64(JSON.stringify(Object.assign({ v: cfg.appVersion || '', sent: now() }, refused ? { refused } : {}, data || {}))));
+    fd.set('item_meta[' + F.data + ']', 'x:' + utf8hex(JSON.stringify(Object.assign({ v: cfg.appVersion || '', sent: now() }, refused ? { refused } : {}, data || {}))));
     fd.set('item_meta[' + F.race + ']', race ? JSON.stringify(race) : '');
     if (F.reminder) fd.set('item_meta[' + F.reminder + ']', sealed);
     if (F.lock) { const pr = participant ? LS.json(K.pin) : null; fd.set('item_meta[' + F.lock + ']', pr && pr.code === participant ? 'L' + await lockOf(pr.h) : ''); }
@@ -185,8 +189,12 @@
     const verify = /could not be verified/i.test(err);
     if (verify) LS.set(K.refused, String(refused + 1));
     noteErr('reply', r.status, err || (r.status + ' ' + (doc.title || '') + ' ' + ((doc.body && doc.body.textContent) || '').slice(0, 160)));
-    // once more with a new copy of the form (not after a reCAPTCHA refusal: the app tries those again a little later)
-    if (!again && r.ok && !verify) return send(kind, participant, data, race, rem, true);
+    /* once more with a new copy of the form (not after a reCAPTCHA refusal: the app tries those again a little later).
+     * After a spam refusal up to three times: the data field cannot hold a spam word (utf8hex above), but the locked
+     * reminder record is random base64 (the sender reads it so), which holds one by chance now and then (about one
+     * record in ten); it comes out different every time it is locked, which each try does. */
+    const tries = Number(again) || 0, spam = /spam/i.test(err);
+    if (r.ok && !verify && tries < (spam ? 3 : 1)) return send(kind, participant, data, race, rem, tries + 1);
     return { ok: false, status: r.status || 400, text: err || 'The study site did not accept this (' + r.status + ')', verify };
   }
 
@@ -198,6 +206,7 @@
    * at all ("HPNOX" when not), which tells a wrong PIN from a participant with nothing locked yet. */
   const lockOf = h => sha256('homepulse-lock|' + h);
   const unb64 = s => new TextDecoder().decode(Uint8Array.from(atob(s), c => c.charCodeAt(0)));
+  const undata = (b64, hex) => JSON.parse(hex ? unhex(hex) : unb64(b64));     // "b64:..." (older entries) or "x:..."
   async function readMine(code, h) {
     if (!CP.mine) return null;
     const k = await lockOf(h);
@@ -208,8 +217,8 @@
     const doc = new DOMParser().parseFromString(await r.text(), 'text/html');
     const txt = (doc.body && doc.body.textContent) || '';
     if (!/HPNONE|HPM\|/.test(txt)) throw new Error('The study site could not be read');
-    const entries = [], re = /HPM\|(\d+)\|([\w-]+)\|\s*b64:([A-Za-z0-9+/=]+)\s*\|HPE/g;
-    for (let m; (m = re.exec(txt));) { try { entries.push({ id: Number(m[1]), kind: m[2], data: JSON.parse(unb64(m[3])) }); } catch (e) {} }
+    const entries = [], re = /HPM\|(\d+)\|([\w-]+)\|\s*(?:b64:([A-Za-z0-9+/=]+)|x:([0-9a-f]+))\s*\|HPE/g;
+    for (let m; (m = re.exec(txt));) { try { entries.push({ id: Number(m[1]), kind: m[2], data: undata(m[3], m[4]) }); } catch (e) {} }
     entries.sort((a, b) => a.id - b.id);
     return { entries, any: /HPX/.test(txt) };
   }

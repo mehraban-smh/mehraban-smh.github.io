@@ -20,3 +20,10 @@ Signing in on another phone: every entry for a participant carries a lock made f
 `L[get param=k]`, sorted by entry ID; it shows nothing without it) and says whether an ID has locked entries at all
 (View 49: participant is `[get param=who]` and lock starts with `L`; not `p`, which WordPress keeps for itself), so the app can bring back the answers,
 check-ins and home hours, and tell a wrong PIN.
+
+The "data" field (13) holds `x:` and the hex of the answers' JSON in UTF-8 (in Python:
+`json.loads(bytes.fromhex(v[2:]).decode('utf-8'))`). Entries from before 3 December 2026 hold `b64:` and base64
+instead (`json.loads(base64.b64decode(v[4:]))`). Hex, because Formidable's spam check ("Check denylist" in Global
+Settings) refuses an entry that holds any of about 66,000 short spam words anywhere in it ("Your entry appears to be
+blocked spam!"), and long base64 text holds one by chance in about one check-in in four. None of those words can be
+made of 0-9 and a-f.

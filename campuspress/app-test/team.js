@@ -26,6 +26,8 @@
     s = String(s || '').trim();
     if (!s) return null;
     try {
+      // "x:" and hex of the JSON (UTF-8), or "b64:" and base64 in entries from before 3 Dec 2026
+      if (/^x:[0-9a-f]*$/i.test(s)) return JSON.parse(new TextDecoder().decode(Uint8Array.from(s.slice(2).match(/../g) || [], h => parseInt(h, 16))));
       if (s.startsWith('b64:')) { const bin = atob(s.slice(4)); return JSON.parse(new TextDecoder().decode(Uint8Array.from(bin, c => c.charCodeAt(0)))); }
       return JSON.parse(s);
     } catch (e) { return { _raw: s }; }
