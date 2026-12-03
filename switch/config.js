@@ -21,12 +21,12 @@ self.SWITCH_CONFIG = {
   table: "comfort_votes", pushTable: "push_subscriptions",
   vapidPublicKey: "BONtfcqHLMr-1AEFJ9RN9ImsM4nsfJZNTvDrkfLE2htSmt5FUZGzZqa09n6VH6z8JK9DlgsvCtDSHsbXyO5OV6g",
   reminderIntervalMin: 60,
-  checkinGapMin: 45,     // a check-in opens 45 min after the last one (all devices); no reminder sooner
+  checkinGapMin: 55,     // a check-in opens 55 min after the last one (all devices); no reminder sooner
   dailyGoal: 4,          // check-ins a day; the weekly goal is 7 days that reach it
   points: { checkin: 10, goalDay: 20, fullWeek: 50, dailyCap: 15 },  // must match supabase-setup.sql
   timeZone: "Europe/London",
   appName: "HomePulse",
   studyName: "SWITCH home comfort study",
   studyStart: "2026-12-15", studyEnd: "2027-01-15",  // one month (UK dates); reminders stop after studyEnd ends in the UK
-  appVersion: "1.6.2"
+  appVersion: "1.6.3"
 };

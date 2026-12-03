@@ -9,15 +9,17 @@
  * The rules are those of send.js (the reminders of the website version):
  *   - the study has not ended (studyEnd in config.js: none after that day, UK time),
  *   - reminders are on and not paused ("Not right now" in the app; a pause is never longer than 24 hours),
- *   - at least checkinGapMin (45) minutes since the participant's last check-in,
+ *   - the participant's last check-in was at least checkinGapMin (55) minutes before the o'clock time the reminder is
+ *     for: a check-in at 17:53 means no reminder at 18:00 (the next one at 19:00), one at 18:06 none at 19:00 (54
+ *     minutes; the next at 20:00), as the app's "Next reminder" says,
  *   - the phone's local time (its own time zone) is inside the participant's home hours: the weekday or weekend
  *     window, or the optional second window; a run in the first few minutes of the hour is judged at the top of it.
  * One reminder per participant per run. The workflow (.github/workflows/homepulse-campuspress-reminders.yml) starts
  * a minute or two past each hour, after one of the reminder workflows that the Supabase clocks start on the hour
  * (GitHub's own schedule, every 5 minutes, is only a backup: it is late or skips runs), and sends only once per UK
  * clock hour (a marker in the workflow's cache, holding nothing but the hour); with JUDGE_AT_HOUR=1 the home hours
- * are judged at the top of the hour, so the hour's reminder still goes out when the run is late. The 45-minute rule
- * uses the real time.
+ * are judged at the top of the hour, so the hour's reminder still goes out when the run is late; so is the check-in
+ * gap, so a run a minute or two past the hour gives the same answer as one on the hour.
  *
  * Records (see switch-cp.js): { v: 1, c: ID, k: 'sub' | 'sched' | 'ci', at, dt, ... }
  *   sub    a phone's push subscription (sub: {endpoint, keys}), with the schedule; pc: the PIN check. The first
@@ -117,10 +119,11 @@ function decide(p, now, opts) {
     const until = Date.parse(s.paused_until), set = Date.parse(s.at) || 0;
     if (until && now < Math.min(until, (set || now) + 24 * 60 * MIN)) return 'paused';
   }
-  if (p.lastCi && now - p.lastCi < opts.gap * MIN) return 'checked in recently';
   // this hour's reminder is judged at the top of the hour (opts.atHour: the workflow's runs, any minute of the
   // hour); otherwise a run in the first few minutes of the hour is judged at its top, as in send.js
   const at = opts.atHour || now % (60 * MIN) < LATE_START_MIN * MIN ? new Date(now - now % (60 * MIN)) : new Date(now);
+  // none for an o'clock time less than the gap after the last check-in (nor when they checked in after it)
+  if (p.lastCi && at.getTime() - p.lastCi < opts.gap * MIN) return 'checked in recently';
   if (!insideHomeHours(s.hours, localClock(at, s.tz, opts.zone))) return 'outside home hours';
   return 'send';
 }
@@ -160,9 +163,19 @@ function selfTest() {
     { v: 1, c: '1234', k: 'sub', at: '2026-12-16T10:40:00Z', dt: 'tB', pc: 'pin2', sub, on: true, hours: H },   // another PIN
     { v: 1, c: '1234', k: 'sched', at: '2026-12-16T10:50:00Z', dt: 'tB', on: false },                         // from that one
   ];
-  const P = build(recs), p = P.get('1234'), opts = { gap: 45, zone: STUDY_ZONE, endsAt: dayEndsAt('2027-01-15', STUDY_ZONE) };
+  const P = build(recs), p = P.get('1234'), opts = { gap: 55, zone: STUDY_ZONE, endsAt: dayEndsAt('2027-01-15', STUDY_ZONE) };
   t('wednesday 11:00 (40 min after a check-in)', decide(p, Date.parse('2026-12-16T11:00:00Z'), opts), 'checked in recently');
-  t('wednesday 11:06 (46 min after it)', decide(p, Date.parse('2026-12-16T11:06:00Z'), opts), 'send');
+  t('wednesday 11:04 (judged at 11:00)', decide(p, Date.parse('2026-12-16T11:04:00Z'), opts), 'checked in recently');
+  t('wednesday 12:00 (100 min after it)', decide(p, Date.parse('2026-12-16T12:00:00Z'), opts), 'send');
+  // the 55-minute rule, judged at the o'clock time (the workflow's runs come a minute or two after it)
+  const ciAt = hm => build([recs[0], { v: 1, c: '1234', k: 'ci', at: '2026-12-16T' + hm + ':00Z', dt: 'tA', ts: '2026-12-16T' + hm + ':00Z' }]).get('1234');
+  const wf = Object.assign({ atHour: true }, opts), run = hm => Date.parse('2026-12-16T' + hm + 'Z');
+  t('checked in 17:53: no 18:00 reminder', decide(ciAt('17:53'), run('18:01:30'), wf), 'checked in recently');
+  t('checked in 17:53: 19:00 reminder', decide(ciAt('17:53'), run('19:01:30'), wf), 'send');
+  t('checked in 18:04: 19:00 reminder (56 min)', decide(ciAt('18:04'), run('19:01:30'), wf), 'send');
+  t('checked in 18:06: no 19:00 reminder (54 min), even with the run at 19:01', decide(ciAt('18:06'), run('19:01:30'), wf), 'checked in recently');
+  t('checked in 18:06: 20:00 reminder', decide(ciAt('18:06'), run('20:01:30'), wf), 'send');
+  t('checked in 19:05, before a late 19:00 run', decide(ciAt('19:05'), run('19:10:00'), wf), 'checked in recently');
   t('thursday 09:03 (late run, judged at 09:00)', decide(p, Date.parse('2026-12-17T09:03:00Z'), opts), 'send');
   t('thursday 06:30', decide(p, Date.parse('2026-12-17T06:30:00Z'), opts), 'outside home hours');
   t('wednesday 22:00', decide(p, Date.parse('2026-12-16T22:00:00Z'), opts), 'send');
