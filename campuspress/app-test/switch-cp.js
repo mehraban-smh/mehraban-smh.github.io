@@ -99,8 +99,11 @@
    * reCAPTCHA scores a visit by what it has seen of it, so it is loaded when the app opens (below) and never asked for
    * a token in its first RC_SETTLE_MS: an entry sent the moment the app opens (one left from last time) waits a little. */
   const RC_SETTLE_MS = 8000;
-  let rcLoad = null, rcAt = 0;
+  let rcLoad = null, rcAt = 0, rcKey = null;
   function recaptcha(key) {
+    // one reCAPTCHA key per page load: if the site's key changes while the app is open, the next opening loads the new one
+    if (rcLoad && rcKey && key !== rcKey) return Promise.reject(new Error('the site’s reCAPTCHA has changed: close the app and open it again'));
+    rcKey = key;
     if (!rcLoad) rcLoad = new Promise((res, rej) => {
       if (window.grecaptcha && window.grecaptcha.execute) return res();
       const s = document.createElement('script');
@@ -123,10 +126,15 @@
     if (!f) throw new Error('The study form is not available');
     const fields = [];
     f.querySelectorAll('input, textarea').forEach(i => { if (i.name) fields.push([i.name, i.type === 'hidden' ? i.value : '']); });
+    /* Two kinds of reCAPTCHA (v3, invisible): the form's own Captcha field (Formidable's, with the site's own key and
+     * threshold; its key is on the field and its token goes in g-recaptcha-response), or, when the form has none, the
+     * one CampusPress adds to every form (its key in the api.js address, its token in item_meta[cp-recaptcha]). */
     const m = /recaptcha\/api\.js\?render=([\w-]+)/.exec(html);
-    const captcha = !!f.querySelector('[name="item_meta[cp-recaptcha]"]');
-    if (captcha && m) LS.set(K.rc, m[1]); else if (!captcha) LS.del(K.rc);   // for loading it early next time
-    return { fields, token: f.getAttribute('data-token'), sitekey: m ? m[1] : null, captcha };
+    const own = f.querySelector('.frm-g-recaptcha[data-sitekey], .g-recaptcha[data-sitekey]');
+    const cp = !!f.querySelector('[name="item_meta[cp-recaptcha]"]');
+    const sitekey = own ? own.getAttribute('data-sitekey') : cp && m ? m[1] : null, captcha = !!own || cp;
+    if (captcha && sitekey) LS.set(K.rc, sitekey); else if (!captcha) LS.del(K.rc);   // for loading it early next time
+    return { fields, token: f.getAttribute('data-token'), sitekey, captcha, own: !!own, cp };
   }
   /* The site checks a visitor's entry with Google reCAPTCHA, which now and then refuses a real person ("This
    * submission could not be verified"): such a refusal comes back with verify: true, and the entry stays where it was
@@ -159,7 +167,7 @@
         tok = await g.execute(f.sitekey, { action: 'formidable' });
       } catch (e) { noteErr('captcha', 0, 'Google reCAPTCHA did not load or answer' + (e && e.message && !e.offline ? ': ' + e.message : '')); throw e; }
       if (!tok) noteErr('captcha', 0, 'Google reCAPTCHA gave no token');
-      fd.set('item_meta[cp-recaptcha]', tok || '');
+      fd.set(f.own ? 'g-recaptcha-response' : 'item_meta[cp-recaptcha]', tok || '');
     }
     let r;
     try { r = await fetch(CP.store, { method: 'POST', body: fd, credentials: 'same-origin' }); } catch (e) { noteErr('post', 0, 'No connection to the University site'); throw offline(); }
@@ -398,8 +406,9 @@
   /* reCAPTCHA (visitors only) judges the whole visit, so it is loaded as the app opens, not at the moment of sending:
    * having seen nothing of the visit, it is more likely to refuse a real person. */
   setTimeout(() => {
-    const k = LS.get(K.rc);
-    if (k) { recaptcha(k).catch(() => {}); return; }
-    freshForm().then(f => { if (f.captcha && f.sitekey) recaptcha(f.sitekey).catch(() => {}); }).catch(() => {});
+    // the key the form has now (it can change when the site's administrators set up the form's own reCAPTCHA);
+    // the one remembered from last time when the site cannot be reached
+    freshForm().then(f => { if (f.captcha && f.sitekey) return recaptcha(f.sitekey); },
+      () => { const k = LS.get(K.rc); if (k) return recaptcha(k); }).catch(() => {});
   }, 600);
 })();
