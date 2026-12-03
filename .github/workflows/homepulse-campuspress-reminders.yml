@@ -5,13 +5,20 @@ name: HomePulse on CampusPress - reminders
 # due (inside their home hours, not within 45 minutes of a check-in, not paused, the study not over) and sends a Web
 # Push to each of them. It stores nothing; the logs of this public repository show counts only.
 #
-# GitHub's own scheduler is late or skips runs (in September 2026 the backup schedule of push-reminders.yml ran about
-# every four hours), so this tries every 5 minutes and sends once per UK clock hour: after a successful run a
-# marker for that hour goes into the Actions cache (it holds nothing but the hour), and later runs in the same hour
-# stop at once. A run that fails leaves no marker, so the next one tries again.
+# What starts it: GitHub's own scheduler cannot be relied on. Its "every 5 minutes" below did not run once in the
+# first day, and in September 2026 the backup schedule of push-reminders.yml ran about every four hours. So this also
+# starts whenever one of the two reminder workflows that the Supabase clocks start on the hour finishes
+# (push-reminders.yml and homecomfort-ny-reminders.yml; see switch/supabase-reminder-clock.sql), a minute or two past
+# the hour. Nothing passes between them but the start. Keep at least one of those clocks running until the study ends.
+# It sends once per UK clock hour: after a successful run a marker for that hour goes into the Actions cache (it holds
+# nothing but the hour), and later runs in the same hour stop at once. A run that fails leaves no marker, so the next
+# one tries again.
 # "Run workflow": with a participant ID, sends that participant a test reminder now, whatever the rules say (untick
 # "Only log"); without one, with "Only log" ticked (the default), it decides and logs but sends nothing.
 on:
+  workflow_run:
+    workflows: ["Comfort check-in reminders", "Home Comfort NY reminders"]
+    types: [completed]
   schedule:
     - cron: "*/5 * * * *"
   workflow_dispatch:
@@ -42,7 +49,7 @@ jobs:
         run: echo "slot=$(TZ=Europe/London date +%Y%m%d%H)" >> "$GITHUB_OUTPUT"
       - name: Sent already this hour?
         id: sent
-        if: github.event_name == 'schedule'
+        if: github.event_name != 'workflow_dispatch'
         uses: actions/cache/restore@v4
         with:
           path: .reminder-hour
@@ -68,10 +75,10 @@ jobs:
           JUDGE_AT_HOUR: "1"
         run: node cp-send.js
       - name: Mark this hour as sent
-        if: github.event_name == 'schedule' && steps.sent.outputs.cache-hit != 'true'
+        if: github.event_name != 'workflow_dispatch' && steps.sent.outputs.cache-hit != 'true'
         run: mkdir -p .reminder-hour && date -u > .reminder-hour/sent
       - uses: actions/cache/save@v4
-        if: github.event_name == 'schedule' && steps.sent.outputs.cache-hit != 'true'
+        if: github.event_name != 'workflow_dispatch' && steps.sent.outputs.cache-hit != 'true'
         with:
           path: .reminder-hour
           key: homepulse-cp-reminders-${{ steps.hour.outputs.slot }}

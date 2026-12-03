@@ -12,10 +12,12 @@
  *   - at least checkinGapMin (45) minutes since the participant's last check-in,
  *   - the phone's local time (its own time zone) is inside the participant's home hours: the weekday or weekend
  *     window, or the optional second window; a run in the first few minutes of the hour is judged at the top of it.
- * One reminder per participant per run. The workflow (.github/workflows/homepulse-campuspress-reminders.yml) tries
- * every 5 minutes, because GitHub's scheduler is late or skips runs, and sends only once per UK clock hour (a marker
- * in the workflow's cache, holding nothing but the hour); with JUDGE_AT_HOUR=1 the home hours are judged at the top
- * of the hour, so the hour's reminder still goes out when the run is late. The 45-minute rule uses the real time.
+ * One reminder per participant per run. The workflow (.github/workflows/homepulse-campuspress-reminders.yml) starts
+ * a minute or two past each hour, after one of the reminder workflows that the Supabase clocks start on the hour
+ * (GitHub's own schedule, every 5 minutes, is only a backup: it is late or skips runs), and sends only once per UK
+ * clock hour (a marker in the workflow's cache, holding nothing but the hour); with JUDGE_AT_HOUR=1 the home hours
+ * are judged at the top of the hour, so the hour's reminder still goes out when the run is late. The 45-minute rule
+ * uses the real time.
  *
  * Records (see switch-cp.js): { v: 1, c: ID, k: 'sub' | 'sched' | 'ci', at, dt, ... }
  *   sub    a phone's push subscription (sub: {endpoint, keys}), with the schedule; pc: the PIN check. The first
