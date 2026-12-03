@@ -36,7 +36,7 @@
   const K = { profile: 'switch_cp_profile', sent: 'switch_cp_sent', rows: 'switch_cp_rows', outbox: 'switch_cp_outbox',
     pin: 'switch_cp_pin', device: 'switch_cp_device', join: 'switch_cp_join', tries: 'switch_cp_tries',
     dt: 'switch_cp_rem_token', remLast: 'switch_cp_rem_last', pushBack: 'switch_cp_push_back',
-    rc: 'switch_cp_rc', refused: 'switch_cp_refused' };
+    rc: 'switch_cp_rc', refused: 'switch_cp_refused', lastErr: 'switch_cp_last_error' };
   const STORE_KEY = 'switch_comfort_proto_v1';      // the app's own check-ins on this phone
 
   /* ---- participant ID and runner name from the joining entry's number ---- */
@@ -132,9 +132,13 @@
    * submission could not be verified"): such a refusal comes back with verify: true, and the entry stays where it was
    * (the app's queue, or the outbox below) to be sent again. The number of refusals since the last entry that went
    * through goes into the next one's data (refused), so the team can see how often it happens. */
+  /* The last reason an entry did not go through (the site's own words where it gave some), shown on the phone with
+   * the entries still waiting, so the research team can see what is happening on a participant's phone. */
+  const noteErr = (stage, status, text) => LS.put(K.lastErr, { at: now(), stage, status: status || 0, text: String(text || '').replace(/\s+/g, ' ').trim().slice(0, 240) });
   async function send(kind, participant, data, race, rem, again) {
     const sealed = rem && F.reminder && CP.remKey ? await seal(rem) : '';
-    const f = await freshForm();
+    let f;
+    try { f = await freshForm(); } catch (e) { noteErr('form', e.status, e.offline ? 'No connection to the University site' : e.message); throw e; }
     const refused = Number(LS.get(K.refused)) || 0;
     const fd = new FormData();
     f.fields.forEach(([n, v]) => fd.append(n, v));
@@ -148,20 +152,26 @@
     if (F.reminder) fd.set('item_meta[' + F.reminder + ']', sealed);
     if (f.captcha) {
       if (!f.sitekey) throw new Error('The study form could not be checked');
-      const g = await recaptcha(f.sitekey), wait = rcAt + RC_SETTLE_MS - Date.now();
-      if (wait > 0) await new Promise(res => setTimeout(res, wait));
-      fd.set('item_meta[cp-recaptcha]', await g.execute(f.sitekey, { action: 'formidable' }));
+      let tok;
+      try {
+        const g = await recaptcha(f.sitekey), wait = rcAt + RC_SETTLE_MS - Date.now();
+        if (wait > 0) await new Promise(res => setTimeout(res, wait));
+        tok = await g.execute(f.sitekey, { action: 'formidable' });
+      } catch (e) { noteErr('captcha', 0, 'Google reCAPTCHA did not load or answer' + (e && e.message && !e.offline ? ': ' + e.message : '')); throw e; }
+      if (!tok) noteErr('captcha', 0, 'Google reCAPTCHA gave no token');
+      fd.set('item_meta[cp-recaptcha]', tok || '');
     }
     let r;
-    try { r = await fetch(CP.store, { method: 'POST', body: fd, credentials: 'same-origin' }); } catch (e) { throw offline(); }
+    try { r = await fetch(CP.store, { method: 'POST', body: fd, credentials: 'same-origin' }); } catch (e) { noteErr('post', 0, 'No connection to the University site'); throw offline(); }
     const html = await r.text();
     const m = /HPOK\s*(\d+)\s*HPEND/.exec(html);
-    if (m) { LS.del(K.refused); return { ok: true, id: Number(m[1]) }; }
+    if (m) { LS.del(K.refused); LS.del(K.lastErr); return { ok: true, id: Number(m[1]) }; }
     const doc = new DOMParser().parseFromString(html, 'text/html');
     const err = Array.from(doc.querySelectorAll('.frm_error_style, .frm_error')).map(e => e.textContent.trim()).filter(Boolean).join(' ')
       .replace(/^There was a problem with your submission\.\s*Errors are marked below\.\s*/i, '');
     const verify = /could not be verified/i.test(err);
     if (verify) LS.set(K.refused, String(refused + 1));
+    noteErr('reply', r.status, err || (r.status + ' ' + (doc.title || '') + ' ' + ((doc.body && doc.body.textContent) || '').slice(0, 160)));
     // once more with a new copy of the form (not after a reCAPTCHA refusal: the app tries those again a little later)
     if (!again && r.ok && !verify) return send(kind, participant, data, race, rem, true);
     return { ok: false, status: r.status || 400, text: err || 'The study site did not accept this (' + r.status + ')', verify };
@@ -254,6 +264,7 @@
   /* ---- the calls the app makes ---- */
   Object.assign(S, {
     cp: { codeOf, entryOf, aliasOf, flushOutbox, queueOut, outboxSize: () => (LS.json(K.outbox) || []).length,
+      lastError: () => LS.json(K.lastErr), refusedCount: () => Number(LS.get(K.refused)) || 0,
       /* Reminders. subscribed(): this phone's push subscription (from window.pushManager on an iPhone Home Screen app,
        * or from the reminders page on Android) with the schedule; it gets a new phone token and is sent at once.
        * schedule(state): the schedule ({ on, hours, tz, paused_until, lang }) when it differs from the last one sent.

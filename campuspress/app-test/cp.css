@@ -12,3 +12,4 @@
 .cp-wait{align-items:flex-start}
 .cp-wait>div{display:grid;gap:6px}
 .cp-wait .btn{justify-self:start}
+#hp-root .cp-why{display:block;margin-top:6px;font-size:.78rem;line-height:1.35;opacity:.8;overflow-wrap:anywhere}

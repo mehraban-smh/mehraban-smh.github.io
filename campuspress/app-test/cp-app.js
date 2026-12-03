@@ -55,6 +55,7 @@ Object.assign(CY, {
   'Sending to the study&hellip;': 'Wrthi’n ei anfon i’r astudiaeth&hellip;',
   'Not sent yet. It&rsquo;s safe on this phone, and the app keeps trying by itself.':
     'Heb ei anfon eto. Mae’n ddiogel ar y ffôn hwn, ac mae’r ap yn dal i geisio ei anfon yn awtomatig.',
+  'Last reply from the University site ({time}):': 'Ateb diwethaf gwefan y Brifysgol ({time}):',
   'Privacy Policy': 'Polisi Preifatrwydd',
   'Terms of Service': 'Telerau Gwasanaeth'
 });
@@ -207,6 +208,13 @@ const CP_RETRY_MS = 20000, CP_NOTE_AFTER_MS = 2 * 60000;
 let cpLastTry = 0, cpNoteShown = false;
 const cpWaiting = () => PARTICIPANT ? SWITCH.pending().filter(r => r.participant === PARTICIPANT && !isHeld(r)) : [];
 const cpOverdue = () => cpWaiting().filter(r => Date.now() - (Date.parse(r.ts) || 0) > CP_NOTE_AFTER_MS).length;
+/* why the last try did not go through, in the site's own words (switch-cp.js), in small print under the note */
+function cpWhy(){
+  const e = CPX.lastError && CPX.lastError();
+  if(!e || !e.text) return '';
+  const at = e.at ? new Date(e.at) : null, n = CPX.refusedCount ? CPX.refusedCount() : 0;
+  return `<small class="cp-why">${tr('Last reply from the University site ({time}):', { time: at && !isNaN(at) ? fmt(at) : '' })} ${esc(e.text)}${n > 1 ? ` (&times;${n})` : ''}</small>`;
+}
 const cpNoteChanged = () => S.screen === 'today' && !sheetUp() && (cpOverdue() > 0) !== cpNoteShown;
 function cpRetry(force){
   if(!PARTICIPANT || !SWITCH.key() || document.hidden || navigator.onLine === false) return null;
@@ -224,7 +232,8 @@ document.addEventListener('click', e => {
   b.disabled = true;
   Promise.resolve(cpRetry(true)).then(() => {
     const left = cpWaiting().length;
-    showToast(left ? { title:tr('Not sent yet'), sub:tr('The University site asked to try again later. Your check-ins are safe on this phone.'), kind:'info', ms:7000 }
+    const e = CPX.lastError && CPX.lastError();
+    showToast(left ? { title:tr('Not sent yet'), sub:tr('The University site asked to try again later. Your check-ins are safe on this phone.') + (e && e.text ? ' ' + esc(e.text) : ''), kind:'info', ms:9000 }
       : { title:tr('Check-ins sent'), kind:'info', ms:4000 });
     if(S.screen === 'today' && !sheetUp()) rerender();
   });
@@ -235,7 +244,7 @@ SCREENS.today = () => {
   cpNoteShown = n > 0;
   if(!n) return html;
   const note = `<div class="msg warn cp-wait" role="status">${ic('alert')}<div><b>${trn(n, '{n} check-in is waiting to be sent', '{n} check-ins are waiting to be sent')}</b>
-    <span>${tr('They&rsquo;re safe on this phone and are sent by themselves. You can also tap Send now.')}</span>
+    <span>${tr('They&rsquo;re safe on this phone and are sent by themselves. You can also tap Send now.')}</span>${cpWhy()}
     <button class="btn secondary sm" type="button" data-cpact="send-now">${ic('refresh')} ${tr('Send now')}</button></div></div>`;
   const i = html.indexOf('<button class="cta');
   return i < 0 ? note + html : html.slice(0, i) + note + html.slice(i);
@@ -253,7 +262,7 @@ function cpSendHTML(){
   if(!SWITCH.pending().some(r => r.client_id === l.id)) return '';
   if(HELD.has(l.id) || cpSending) return `${ic('refresh','inl')} ${tr('Sending to the study&hellip;')}`;
   return `${ic('alert','inl')} ${tr('Not sent yet. It&rsquo;s safe on this phone, and the app keeps trying by itself.')}
-    <button class="btn link sm" type="button" data-cpact="send-now">${tr('Send now')}</button>`;
+    <button class="btn link sm" type="button" data-cpact="send-now">${tr('Send now')}</button>${cpWhy()}`;
 }
 function cpSendLine(){ $$('[data-cpsend]').forEach(el => { el.innerHTML = cpSendHTML(); }); }
 const done0 = SCREENS.done;
