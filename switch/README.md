@@ -239,7 +239,8 @@ toast offers Undo for 6 seconds, then the check-in is sent, or waits in the queu
 database only through `submit_checkin`, with the device's key: the database files the row under that participant,
 answers "duplicate" for a retry it already has, and keeps only the app's own answer values (anything else becomes
 empty, numbers are kept in range). A row the database calls invalid stays in the queue for the team to look at.
-A new check-in opens 45 minutes after the last one on any device (`checkinGapMin`); reminders never come sooner.
+A new check-in opens 55 minutes after the last one on any device (`checkinGapMin`; 45 until December 2026); reminders
+never come sooner.
 The answers dropped in 0.4.0 stay in the `comfort`, `comfort_score`, `humidity` and `air_pref` columns.
 
 The app has four tabs: **Today** (Check in now, the daily goal of 4 and the weekly goal of 7 goal days, the week,
@@ -257,11 +258,13 @@ bump `?v=` in `checkin/index.html` and the cache name in `checkin/sw.js` (and `?
 
 Points are computed in the database by one function (`sw_points` in `supabase-setup.sql`), which the Bay Race and
 the dashboard use; the app (`checkin/game.js`) computes the same for instant feedback. A check-in counts when it is
-at least 45 minutes after the participant's previous one, not in the future, and among the first 15 counted that UK
+at least 55 minutes after the participant's previous one, not in the future, and among the first 15 counted that UK
 day: 10 points each, 20 more for a day with 4 (a goal day), 50 more for a Monday-to-Sunday week of goal days
 (counted in the period that holds its Sunday). A check-in that reached the server more than 48 hours after its own
 time (or claims a time in the future) is kept as data but scores nothing, so points cannot be collected by
-back-dating. These numbers are also in `config.js` (`checkinGapMin`, `dailyGoal`, `points`): change both together.
+back-dating. These numbers are also in `config.js` (`checkinGapMin`, `dailyGoal`, `points`): change both together. In December
+2026 `checkinGapMin` went from 45 to 55 minutes for the University version (CampusPress), which counts points in the
+app; `sw_points` in the database still says 45 and needs the same change before the website version is used again.
 Participants waiting for approval see only themselves in the race.
 
 The Bay Race runs from Swansea Marina to Mumbles lighthouse, this week, last week (final standings) or this month;
@@ -295,15 +298,15 @@ see "The reminder clock" below), which runs two scripts in `switch/push/`:
 
 - `send.js` reads the registered phones from `push_subscriptions` and sends a web push to each one that is due. A
   phone is sent to when the study has not ended (`studyEnd` in `config.js`, when set, is the last day, UK time), its
-  participant is still registered and approved, reminders are on and not paused, at least 45 minutes
+  participant is still registered and approved, reminders are on and not paused, at least 55 minutes
   (`checkinGapMin`) have passed since the participant's last check-in on **any** of their devices (each check-in
   moves `last_vote_at` on all their phones), it has not had a reminder yet in this clock hour (nor in the last 45
   minutes), and the phone's local time is inside the participant's home hours (07:00–22:00 every day unless they
   change it in the app; 1.0 used weekdays 17:00–22:30 and weekends 09:00–22:30, and phones still on those were moved
   to the new default once in 1.2), with an optional **second window** for weekdays and for weekends,
-  stored in `weekday2_start/end` and `weekend2_start/end`). The gap is 45 minutes rather than an hour because the
-  clock runs on the hour: with a 60-minute gap, anyone who checked in a few minutes after a reminder would always
-  miss the next one. Every window must end after it starts (for "until midnight" the app asks for 23:59). A run in
+  stored in `weekday2_start/end` and `weekend2_start/end`). The gap is 55 minutes rather than an hour because the
+  clock runs on the hour: a check-in up to five minutes after a reminder still gets the next one, which a 60-minute
+  gap would always miss. Every window must end after it starts (for "until midnight" the app asks for 23:59). A run in
   the first few minutes of the hour is judged at the top of the hour. Local time is read in the phone's own time
   zone (`tz`, reported every time the app opens), else `timeZone` from `config.js` (`Europe/London`). The push
   expires after 25 minutes, so an offline phone never receives a backlog. The notification reads "HomePulse: how does
@@ -336,7 +339,7 @@ One-time setup, after the database setup above:
    reminders on, and the phone should buzz within a minute. Tick "dry run" to only see the decisions in the log.
    On your own machine, `SELFTEST=1 node send.js` (Git Bash) or `$env:SELFTEST=1; node send.js` (PowerShell) in
    `switch/push` checks the decision rules (home hours, the second window, pauses, time zones and the clocks
-   changing, one reminder per hour, the 45-minute gap, approval, and the end of the study) with no secrets and no
+   changing, one reminder per hour, the check-in gap, approval, and the end of the study) with no secrets and no
    network.
 3. Start the reminder clock (next section).
 
@@ -432,6 +435,8 @@ have a service worker or run anything on a timer, so two small parts of its remi
   finishes; GitHub's own schedule, every 5 minutes, is only a backup and did not run once in the first day), at most
   once per UK clock hour, it reads the locked reminder records from the site's public page `app-test-remind/`, opens them
   with a key derived from `VAPID_PRIVATE_KEY` (`switch/push/remkey.js`; no other secret), and sends the reminders with
-  the same rules as `send.js` (home hours, not within 45 minutes of a check-in, not paused, until `studyEnd`).
+  the same rules as `send.js` (home hours, not paused, until `studyEnd`), and none for an hour when the last check-in
+  was less than `checkinGapMin` (55) minutes before that o'clock time: a check-in at 17:53 means no 18:00 reminder, the
+  next one at 19:00; one at 18:06 means none at 19:00 (54 minutes), the next at 20:00. The app's "Next reminder" says the same.
   `SELFTEST=1 node cp-send.js` checks the rules. "Run workflow" with a participant ID sends that participant a test
   reminder now (untick "Only log").

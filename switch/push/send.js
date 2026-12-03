@@ -9,9 +9,9 @@
  *     editor, or set back to waiting, gets no more reminders even if a phone row was left behind),
  *   - reminders are on and not paused (the participant has not said they are out),
  *   - at least an hour has passed since they said they had just got in (settled_at),
- *   - at least checkinGapMin (config.js, 45) minutes have passed since their last check-in on ANY of their
+ *   - at least checkinGapMin (config.js, 55) minutes have passed since their last check-in on ANY of their
  *     devices (last_vote_at; the database moves it on all their phones with every check-in). The app opens
- *     the next check-in after the same gap, so a reminder never asks for one that is still closed. 45 and
+ *     the next check-in after the same gap, so a reminder never asks for one that is still closed. 55 and
  *     not 60: the clock runs on the hour, and with a 60-minute gap anyone who checked in a few minutes
  *     after a reminder would always miss the next one,
  *   - it has not had a reminder yet in this clock hour, nor in the last 45 minutes (last_prompt_at), so
