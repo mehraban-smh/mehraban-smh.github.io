@@ -12,9 +12,11 @@
  *   and the time of each check-in) also goes into the form's "reminder" field, locked so that only the sender can
  *   read it (seal() below); the sender reads that column from a public page (cp.remind) and keeps nothing itself.
  *
- *   Reading. Nothing personal comes back from the site. The participant's own check-ins, profile and points are
- *   kept on the phone (each participant uses one phone for the study). The one thing read back is the anonymous
- *   race board (cp.race): runner names and points, nothing else.
+ *   Reading. Every entry sent for a participant carries a lock made from their participant ID and PIN (lockOf). The
+ *   page cp.mine shows a participant's own entries only to an address with that lock, so signing in on another
+ *   phone (or after the app was removed) brings back their answers, check-ins and home hours, and the check-ins of
+ *   their other devices come in on every pull (readMine). The anonymous race board (cp.race) is read as well:
+ *   runner names and points, nothing else.
  *
  *   The participant ID is made from the number of the joining entry (codeOf): numbers never repeat, so neither do
  *   IDs (for the first 9000 entries of the form). The runner name comes from the same number (aliasOf). */
@@ -24,7 +26,8 @@
   /* the form's and the race board's pages, next to the app's own page on whichever address the site is opened at
    * (homepulse.swansea.ac.uk for visitors, sites.swansea.ac.uk/homepulse for a signed-in editor) */
   const here = location.origin + (location.pathname.endsWith('/') ? location.pathname : location.pathname + '/');
-  const CP = Object.assign({}, CP0, { store: new URL(CP0.store, here).href, race: new URL(CP0.race, here).href });
+  const CP = Object.assign({}, CP0, { store: new URL(CP0.store, here).href, race: new URL(CP0.race, here).href,
+    mine: CP0.mine ? new URL(CP0.mine, here).href : null });
   const LS = {
     get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
     set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} },
@@ -32,11 +35,12 @@
     json(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } },
     put(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
   };
-  const F = CP.fields;                              // the form's field numbers: kind, participant, device, data, race, reminder
+  const F = CP.fields;                              // the form's field numbers: kind, participant, device, data, race, reminder, lock
   const K = { profile: 'switch_cp_profile', sent: 'switch_cp_sent', rows: 'switch_cp_rows', outbox: 'switch_cp_outbox',
     pin: 'switch_cp_pin', device: 'switch_cp_device', join: 'switch_cp_join', tries: 'switch_cp_tries',
     dt: 'switch_cp_rem_token', remLast: 'switch_cp_rem_last', pushBack: 'switch_cp_push_back',
-    rc: 'switch_cp_rc', refused: 'switch_cp_refused', lastErr: 'switch_cp_last_error' };
+    rc: 'switch_cp_rc', refused: 'switch_cp_refused', lastErr: 'switch_cp_last_error',
+    copied: 'switch_cp_copied', hoursBack: 'switch_cp_hours_back' };
   const STORE_KEY = 'switch_comfort_proto_v1';      // the app's own check-ins on this phone
 
   /* ---- participant ID and runner name from the joining entry's number ---- */
@@ -158,6 +162,7 @@
     fd.set('item_meta[' + F.data + ']', 'b64:' + utf8b64(JSON.stringify(Object.assign({ v: cfg.appVersion || '', sent: now() }, refused ? { refused } : {}, data || {}))));
     fd.set('item_meta[' + F.race + ']', race ? JSON.stringify(race) : '');
     if (F.reminder) fd.set('item_meta[' + F.reminder + ']', sealed);
+    if (F.lock) { const pr = participant ? LS.json(K.pin) : null; fd.set('item_meta[' + F.lock + ']', pr && pr.code === participant ? 'L' + await lockOf(pr.h) : ''); }
     if (f.captcha) {
       if (!f.sitekey) throw new Error('The study form could not be checked');
       let tok;
@@ -183,6 +188,73 @@
     // once more with a new copy of the form (not after a reCAPTCHA refusal: the app tries those again a little later)
     if (!again && r.ok && !verify) return send(kind, participant, data, race, rem, true);
     return { ok: false, status: r.status || 400, text: err || 'The study site did not accept this (' + r.status + ')', verify };
+  }
+
+  /* ---- reading back the participant's own entries ----
+   * The lock on each entry (the form's "lock" field) is 'L' and SHA-256 of 'homepulse-lock|' and the PIN check, so only
+   * someone with the participant ID and the PIN can make it. The page cp.mine has two Formidable Views: the first lists
+   * the entries whose lock is 'L' and the k in the page's address ("HPM|entry|kind|data|HPE" each, "HPNONE" when
+   * there are none, and nothing without the right k); the second says "HPX" when the participant p has locked entries
+   * at all ("HPNOX" when not), which tells a wrong PIN from a participant with nothing locked yet. */
+  const lockOf = h => sha256('homepulse-lock|' + h);
+  const unb64 = s => new TextDecoder().decode(Uint8Array.from(atob(s), c => c.charCodeAt(0)));
+  async function readMine(code, h) {
+    if (!CP.mine) return null;
+    const k = await lockOf(h);
+    let r;
+    try { r = await fetch(CP.mine + (CP.mine.includes('?') ? '&' : '?') + 'p=' + encodeURIComponent(code) + '&k=' + k + '&hp=' + Date.now(), { credentials: 'same-origin', cache: 'no-store' }); }
+    catch (e) { throw offline(); }
+    if (!r.ok) throw Object.assign(new Error('The study site did not answer (' + r.status + ')'), { status: r.status });
+    const doc = new DOMParser().parseFromString(await r.text(), 'text/html');
+    const txt = (doc.body && doc.body.textContent) || '';
+    if (!/HPNONE|HPM\|/.test(txt)) throw new Error('The study site could not be read');
+    const entries = [], re = /HPM\|(\d+)\|([\w-]+)\|\s*b64:([A-Za-z0-9+/=]+)\s*\|HPE/g;
+    for (let m; (m = re.exec(txt));) { try { entries.push({ id: Number(m[1]), kind: m[2], data: JSON.parse(unb64(m[3])) }); } catch (e) {} }
+    entries.sort((a, b) => a.id - b.id);
+    return { entries, any: /HPX/.test(txt) };
+  }
+  /* what the entries hold, oldest first: the answers (the newest full copy, then any changes after it), the check-ins
+   * (as the database would give them) and the newest home hours */
+  const hasAnswers = p => !!(p && (p.gender || (p.home && typeof p.home === 'object' && Object.keys(p.home).length)));
+  const copyOf = p => { const c = Object.assign({}, p); ['code', 'entry', 'approved', 'name', 'race_hidden', 'alias', 'alias_colour'].forEach(k => { delete c[k]; }); return c; };
+  function fromMine(code, entries) {
+    let prof = null, hours = null;
+    const rows = new Map();
+    entries.forEach(({ kind, data: d }) => {
+      if (!d || typeof d !== 'object') return;
+      if (d.full && typeof d.full === 'object') prof = Object.assign({}, d.full);
+      else if (kind === 'profile' && prof) { Object.assign(prof, d.fields || {}); if (d.home && typeof d.home === 'object') prof.home = d.home; }
+      if (kind === 'checkin' && d.client_id) {
+        const r = Object.assign({}, d, { participant: code, created_at: d.sent || d.ts });
+        ['v', 'sent', 'refused', 'queued'].forEach(k => { delete r[k]; });
+        rows.set(r.client_id, r);
+      }
+      if (kind === 'reminder' && d.hours && typeof d.hours === 'object') hours = d.hours;
+    });
+    return { prof, rows: Array.from(rows.values()), hours };
+  }
+  /* The other devices' check-ins (and the answers, when this phone has none), at most once a minute; the three reads
+   * of a pull wait for the same one. A failure leaves what the phone has. */
+  let mineAt = 0, mineRun = null;
+  function syncMine(code) {
+    const pr = LS.json(K.pin);
+    if (!pr || pr.code !== code || !CP.mine) return Promise.resolve();
+    if (mineRun) return mineRun;
+    if (Date.now() - mineAt < 60000) return Promise.resolve();
+    mineAt = Date.now();
+    mineRun = readMine(code, pr.h).then(mine => {
+      if (!mine || !mine.entries.length) return;
+      const back = fromMine(code, mine.entries), all = LS.json(K.rows) || {};
+      const have = new Map((all[code] || []).map(r => [r.client_id, r]));
+      back.rows.forEach(r => { if (!have.has(r.client_id)) have.set(r.client_id, r); });
+      all[code] = Array.from(have.values()); LS.put(K.rows, all);
+      const p = profile();
+      if (back.prof && p && p.code === code && !hasAnswers(p)) {
+        LS.put(K.profile, Object.assign({}, p, back.prof, { code, entry: p.entry, approved: true, alias: p.alias, alias_colour: p.alias_colour }));
+        LS.set(K.copied, code);
+      }
+    }).catch(() => {}).finally(() => { mineRun = null; });
+    return mineRun;
   }
 
   /* ---- what this phone holds ---- */
@@ -273,6 +345,8 @@
   Object.assign(S, {
     cp: { codeOf, entryOf, aliasOf, flushOutbox, queueOut, outboxSize: () => (LS.json(K.outbox) || []).length,
       lastError: () => LS.json(K.lastErr), refusedCount: () => Number(LS.get(K.refused)) || 0,
+      /* the home hours brought back by signing in on another phone, once */
+      hoursBack() { const h = LS.json(K.hoursBack); LS.del(K.hoursBack); return h && typeof h === 'object' ? h : null; },
       /* Reminders. subscribed(): this phone's push subscription (from window.pushManager on an iPhone Home Screen app,
        * or from the reminders page on Android) with the schedule; it gets a new phone token and is sent at once.
        * schedule(state): the schedule ({ on, hours, tz, paused_until, lang }) when it differs from the last one sent.
@@ -319,7 +393,9 @@
       const chk = await pinCheck(code, fields.pin);
       LS.put(K.pin, { code, h: chk });
       LS.put(K.join, { join: data.join, code, key });
-      queueOut('pin', code, { pin_check: chk, join_entry: r.id, join: data.join });   // ties the joining entry to the ID
+      // ties the joining entry to the ID, with a copy of the answers to bring back when signing in on another phone
+      queueOut('pin', code, { pin_check: chk, join_entry: r.id, join: data.join, full: copyOf(LS.json(K.profile)) });
+      LS.set(K.copied, code);
       return signedRow(code, { is_new: true, home: data.home, pin_set: true, lang: data.lang, alias: aliasOf(r.id), device_key: key });
     },
 
@@ -336,29 +412,40 @@
         const prof = profile();
         return signedRow(code, { home: prof && prof.code === code ? prof.home || null : null, lang: prof && prof.code === code ? prof.lang || null : null });
       }
-      /* Another phone, or this one after its storage was cleared: it carries on under the ID (participants use one phone
-       * for the study, so nothing comes from elsewhere). The PIN cannot be checked here; the entry below lets the
-       * research team check it against the one chosen when joining. */
-      const id = entryOf(code);
-      LS.put(K.profile, { code, entry: id, approved: true, alias: aliasOf(id), alias_colour: colourOf(id), home: null, lang: null });
+      /* Another phone, or this one after the app was removed: the participant's answers, check-ins and home hours come
+       * back from the site (readMine). No entries for this ID and PIN while the ID has locked entries: a wrong PIN.
+       * No locked entries at all (nothing sent yet, or all sent by an earlier version of this app): nothing to
+       * bring back or check the PIN against, and the entry below lets the research team check it. */
+      let mine = null;
+      try { mine = await readMine(code, chk); } catch (e) { if (e.offline) throw e; }
+      if (mine && !mine.entries.length && mine.any) return wrongPin(code);
+      LS.del(K.tries);
+      const id = entryOf(code), back = mine ? fromMine(code, mine.entries) : { prof: null, rows: [], hours: null };
+      const prof = Object.assign({ home: null, lang: null }, back.prof || {}, { code, entry: id, approved: true, alias: aliasOf(id), alias_colour: colourOf(id) });
+      LS.put(K.profile, prof);
       LS.put(K.pin, { code, h: chk });
-      queueOut('signin', code, { pin_check: chk });
-      return signedRow(code);
+      if (back.prof) LS.set(K.copied, code);
+      const all = LS.json(K.rows) || {}; all[code] = back.rows; LS.put(K.rows, all);
+      if (back.hours) LS.put(K.hoursBack, back.hours); else LS.del(K.hoursBack);
+      mineAt = Date.now();
+      queueOut('signin', code, { pin_check: chk, brought_back: { answers: !!back.prof, checkins: back.rows.length } });
+      return signedRow(code, { home: prof.home || null, lang: prof.lang || null });
     },
 
-    async myProfile() { const code = S.participant(); if (!code || !S.key()) throw notSignedIn(); return meRow(code); },
+    async myProfile() { const code = S.participant(); if (!code || !S.key()) throw notSignedIn(); await syncMine(code); return meRow(code); },
     async updateMyProfile(fields, home) {
       const code = S.participant(); if (!code || !S.key()) throw notSignedIn();
       const p = meRow(code);
       Object.keys(fields || {}).forEach(k => { p[k] = fields[k]; });
       if (home && typeof home === 'object') p.home = home;
       LS.put(K.profile, p);
-      queueOut('profile', code, { fields: fields || {}, home: home || null });
+      queueOut('profile', code, { fields: fields || {}, home: home || null, full: copyOf(p) });
+      LS.set(K.copied, code);
       return p;
     },
     async addContact(email, lang) { queueOut('contact', '', { email, lang }); return true; },
-    async myCheckins() { const code = S.participant(); if (!code || !S.key()) throw notSignedIn(); return rowsFor(code, false); },
-    async myPoints() { const code = S.participant(); if (!code || !S.key()) throw notSignedIn(); return S.myPointsLocal(rowsFor(code, true)); },
+    async myCheckins() { const code = S.participant(); if (!code || !S.key()) throw notSignedIn(); await syncMine(code); return rowsFor(code, false); },
+    async myPoints() { const code = S.participant(); if (!code || !S.key()) throw notSignedIn(); await syncMine(code); return S.myPointsLocal(rowsFor(code, true)); },
     async race(period) {
       const code = S.participant(); if (!code || !S.key()) throw notSignedIn();
       const p = S.period(period), me = meRow(code), key = period === 'month' ? 'm' : 'w';
@@ -403,6 +490,14 @@
 
   window.addEventListener('online', quietFlush);
   setTimeout(quietFlush, 4000);
+  /* a participant who joined with an earlier version of this app: a copy of the answers on this phone goes to the site
+   * once, so they come back when signing in on another phone */
+  setTimeout(() => {
+    const code = S.participant(), p = profile(), pr = LS.json(K.pin);
+    if (!code || !p || p.code !== code || !pr || pr.code !== code || LS.get(K.copied) === code || !hasAnswers(p)) return;
+    queueOut('profile', code, { fields: {}, full: copyOf(p) });
+    LS.set(K.copied, code);
+  }, 5000);
   /* reCAPTCHA (visitors only) judges the whole visit, so it is loaded as the app opens, not at the moment of sending:
    * having seen nothing of the visit, it is more likely to refuse a real person. */
   setTimeout(() => {

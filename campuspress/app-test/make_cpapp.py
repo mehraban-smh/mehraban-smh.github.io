@@ -1,5 +1,5 @@
 """The HomePulse check-in app, the race board and the research team page as CampusPress page contents.
-usage: python make_cpapp.py <switch folder> <site base url> <out folder> [--form=3] [--fields=10,11,12,13,14,16]
+usage: python make_cpapp.py <switch folder> <site base url> <out folder> [--form=3] [--fields=10,11,12,13,14,16,19]
                             [--remkey=<file with the reminder public key>] [--remind-page=<the Android reminders page>]
 
 <site base url> is the CampusPress site, e.g. https://homepulse.swansea.ac.uk/ ; the pages it expects next to the app:
@@ -7,6 +7,8 @@ usage: python make_cpapp.py <switch folder> <site base url> <out folder> [--form
   app-test-store/   the HomePulse form, [formidable id=3]: the app posts its entries there
   app-test-race/    [formresults id=3 fields="14"] and the race board (out/race-page.html): anonymous runners only
   app-test-remind/  [formresults id=3 fields="16"]: the locked reminder records, for the reminder sender
+  app-test-mine/    two Formidable Views of the form: a participant's own entries for the right lock (?k=), and
+                    whether a participant (?p=) has locked entries at all; the app reads them back from there
   app-test-team/    private: [formresults id=3] and the team page (out/team-page.html)
 
 The app's own files (switch/checkin, config.js, switch-api.js) are used as they are. switch-cp.js replaces the database
@@ -19,7 +21,7 @@ import sys, re, io, os, json, gzip, base64
 SRC, BASE, OUT = sys.argv[1:4]
 opts = dict(a[2:].split('=', 1) for a in sys.argv[4:] if a.startswith('--') and '=' in a)
 FORM = int(opts.get('form', '3'))
-FIELDS = dict(zip(['kind', 'participant', 'device', 'data', 'race', 'reminder'], [int(x) for x in opts.get('fields', '10,11,12,13,14,16').split(',')]))
+FIELDS = dict(zip(['kind', 'participant', 'device', 'data', 'race', 'reminder', 'lock'], [int(x) for x in opts.get('fields', '10,11,12,13,14,16,19').split(',')]))
 HERE = os.path.dirname(os.path.abspath(__file__))
 BASE = BASE.rstrip('/') + '/'
 rd = lambda p: io.open(p, encoding='utf-8').read().replace('\r\n', '\n')
@@ -37,7 +39,7 @@ for k, v in [('supabaseUrl', 'cp'), ('supabaseAnonKey', 'cp')]:
 assert re.search(r'vapidPublicKey:\s*"[A-Za-z0-9_-]{87}"', conf), 'the push key'
 ver = re.search(r'appVersion:\s*"([^"]+)"', conf).group(1)
 conf, n = re.subn(r'appVersion:\s*"[^"]+"', 'appVersion: "%s-cp", cp: %s' % (ver, json.dumps(
-    {'store': '../app-test-store/', 'race': '../app-test-race/', 'fields': FIELDS, 'remKey': REMKEY, 'remindPage': REMIND_PAGE})), conf)
+    {'store': '../app-test-store/', 'race': '../app-test-race/', 'mine': '../app-test-mine/', 'fields': FIELDS, 'remKey': REMKEY, 'remindPage': REMIND_PAGE})), conf)
 assert n == 1
 
 # ---- the app: index.html's body, its styles and scripts in order ----

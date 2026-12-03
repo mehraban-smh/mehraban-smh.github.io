@@ -12,7 +12,7 @@
  *   Android and computers: this site cannot have a service worker, so "Turn on notifications" opens the study's
  *     reminders page (CFG.cp.remindPage, on the research team's website), which asks for permission there and
  *     comes straight back with the subscription (#push=..., taken by switch-cp.js).
- * Participants use one phone for the whole study, which keeps their check-ins (switch-cp.js). */
+ * Signing in on another phone brings back the participant's answers, check-ins and home hours from the site (switch-cp.js). */
 const CPX = SWITCH.cp;
 const REMIND_PAGE = (CFG.cp && CFG.cp.remindPage) || '';
 const DECLARATIVE = 'pushManager' in window;               // only used in the Home Screen app (PUSH.standalone)
@@ -21,10 +21,6 @@ const CP_NO_PUSH_KEY = 'switch_cp_no_push';               // '1': the reminders 
 const iosBelow = (maj, min) => { const m = /OS (\d+)_(\d+)/.exec(navigator.userAgent); return !!m && (+m[1] < maj || (+m[1] === maj && +m[2] < min)); };
 
 Object.assign(CY, {
-  'Please use {app} on this phone for the whole study: your check-ins and points are kept on it.':
-    'Defnyddiwch {app} ar y ffôn hwn drwy gydol yr astudiaeth, os gwelwch yn dda: mae’ch cofnodion a’ch pwyntiau’n cael eu cadw arno.',
-  'Please sign in on the phone you joined on: your check-ins and points are kept there.':
-    'Mewngofnodwch ar y ffôn y gwnaethoch chi ymuno arno, os gwelwch yn dda: mae’ch cofnodion a’ch pwyntiau’n cael eu cadw yno.',
   'Test version on the University site': 'Fersiwn prawf ar wefan y Brifysgol',
   'Reminders are on': 'Mae’r nodiadau atgoffa ymlaen',
   'You&rsquo;ll get a reminder each hour you&rsquo;re at home, unless you&rsquo;ve just checked in.':
@@ -161,7 +157,12 @@ let CP_PUSH_NEWS = null;
   CP_PUSH_NEWS = b.v === 'denied' || b.v === 'dismissed' ? 'denied' : b.v === 'unsupported' ? 'unsupported' : 'error';
 })();
 const signedIn0 = signedIn;
-signedIn = async function(r){ await signedIn0(r); usePendingSub(); };
+signedIn = async function(r){
+  await signedIn0(r);
+  const hb = CPX.hoursBack();                                // the home hours, when signing in brought them back from the site
+  if(hb){ const h = {}; Object.keys(DEFAULT_HOURS).forEach(k => { h[k] = hb[k] === undefined ? DEFAULT_HOURS[k] : hb[k]; }); LS.set(HOURS_KEY, JSON.stringify(h)); }
+  usePendingSub();
+};
 if(CP_PUSH_NEWS) setTimeout(() => {
   if(CP_PUSH_NEWS === 'on') showToast({ title:tr('Reminders are on'), sub:tr('You&rsquo;ll get a reminder each hour you&rsquo;re at home, unless you&rsquo;ve just checked in.'), kind:'info', ms:7000 });
   else if(CP_PUSH_NEWS === 'later') showToast({ title:tr('Notifications are allowed'), sub:tr('Your reminders will start as soon as you&rsquo;ve joined the study or signed in.'), kind:'info', ms:9000 });
@@ -181,22 +182,16 @@ remindersSection = function(){
   return html + `<p class="note center"><button class="btn link" data-act="notif-on">${ic('refresh')} ${tr('Reminders not arriving? Check them')}</button></p>`;
 };
 
-/* ---- one phone for the study: Settings and Sign in say so ---- */
+/* ---- Settings and the first screen: the test version, and the reCAPTCHA notice ---- */
 const rcNotice = () => `<p class="note cp-rc">${tr('This app is protected by reCAPTCHA and the Google {privacy} and {terms} apply.', {
   privacy: `<a href="https://policies.google.com/privacy" target="_blank" rel="noopener">${tr('Privacy Policy')}</a>`,
   terms: `<a href="https://policies.google.com/terms" target="_blank" rel="noopener">${tr('Terms of Service')}</a>` })}</p>`;
 const settings0 = SCREENS.settings;
-SCREENS.settings = () => {
-  const note = `<p class="note">${tr('To sign in on another phone or tablet, you need your participant ID and your PIN.')}</p>`;
-  return settings0().replace(note, `<p class="note">${tr('Please use {app} on this phone for the whole study: your check-ins and points are kept on it.', { app: APP })}</p>`)
-    .replace(`<section class="card about"><b class="card-t">${tr('About')}</b>`, `<section class="card about"><b class="card-t">${tr('About')}</b><p class="note"><b>${tr('Test version on the University site')}</b></p>`)
-    .replace(/<\/section>\s*$/, rcNotice() + '</section>');
-};
+SCREENS.settings = () => settings0()
+  .replace(`<section class="card about"><b class="card-t">${tr('About')}</b>`, `<section class="card about"><b class="card-t">${tr('About')}</b><p class="note"><b>${tr('Test version on the University site')}</b></p>`)
+  .replace(/<\/section>\s*$/, rcNotice() + '</section>');
 const welcome0 = SCREENS.welcome;
 SCREENS.welcome = () => welcome0().replace(/<\/div><\/div>\s*$/, rcNotice() + '</div></div>');
-const signin0 = SCREENS.signin;
-SCREENS.signin = () => signin0().replace('<div class="actions"><button class="btn primary" type="button" data-act="signin">',
-  `<p class="note">${tr('Please sign in on the phone you joined on: your check-ins and points are kept there.')}</p><div class="actions"><button class="btn primary" type="button" data-act="signin">`);
 
 /* ---- when the site refuses an entry ----
  * The University site checks each entry from someone who is not signed in with Google reCAPTCHA, which now and then

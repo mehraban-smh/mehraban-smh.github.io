@@ -12,4 +12,11 @@ site's own HomePulse form (Formidable) instead of the study database. Nothing he
     python campuspress/app-test/make_cpapp.py switch https://sites.swansea.ac.uk/homepulse/ campuspress/app-test
 
 Pages on the site (https://homepulse.swansea.ac.uk/): `app-test/` (the app), `app-test-store/` (the form), `app-test-race/` (the race board),
+`app-test-remind/` (the locked reminder records), `app-test-mine/` (two Formidable Views the app reads back from) and
 `app-test-team/` (private, the team page).
+
+Signing in on another phone: every entry for a participant carries a lock made from their ID and PIN (the form's
+"lock" field, 19). `app-test-mine/` shows a participant's own entries only for the right lock (View 48: lock is
+`L[get param=k]`, sorted by entry ID; it shows nothing without it) and says whether an ID has locked entries at all
+(View 49: participant is `[get param=p]` and lock starts with `L`, limit 1), so the app can bring back the answers,
+check-ins and home hours, and tell a wrong PIN.
