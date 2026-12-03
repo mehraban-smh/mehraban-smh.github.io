@@ -53,7 +53,7 @@ Object.assign(CY, {
     'Heb ei anfon eto. Mae’n ddiogel ar y ffôn hwn, ac mae’r ap yn dal i geisio ei anfon yn awtomatig.',
   'Last reply from the University site ({time}):': 'Ateb diwethaf gwefan y Brifysgol ({time}):',
   'Privacy Policy': 'Polisi Preifatrwydd',
-  'Terms of Service': 'Telerau Gwasanaeth'
+  'Terms of Service': 'Thelerau Gwasanaeth'          // only after "a" (and), so mutated
 });
 
 /* ---- what the reminder sender needs to know: the schedule ---- */
@@ -144,6 +144,7 @@ let CP_PUSH_NEWS = null;
     let sub = null;
     try{ sub = JSON.parse(new TextDecoder().decode(b64ToBytes(b.v.slice(3)))); }catch(e){}
     if(sub && sub.endpoint && sub.keys){
+      LS.del(CP_NO_PUSH_KEY);                                  // this browser can after all (another one, or fixed since)
       if(PARTICIPANT && SWITCH.key()){
         LS.set('switch_push','on'); LS.del('switch_push_lost'); LS.del(CP_PENDING_KEY);
         quiet(CPX.subscribed(sub, 'web', remState()));
@@ -155,6 +156,9 @@ let CP_PUSH_NEWS = null;
   }
   if(b.v === 'unsupported') LS.set(CP_NO_PUSH_KEY, '1');      // checking in goes ahead without reminders, as on such phones before
   CP_PUSH_NEWS = b.v === 'denied' || b.v === 'dismissed' ? 'denied' : b.v === 'unsupported' ? 'unsupported' : 'error';
+  // a technical failure (the phone's push service, the connection), not a choice: as in the app itself, this visit may
+  // check in without reminders ("Check in this time") and Today offers to try again
+  if(CP_PUSH_NEWS === 'error') notifTrouble = 'error';
 })();
 const signedIn0 = signedIn;
 signedIn = async function(r){
@@ -178,8 +182,18 @@ if(CP_PUSH_NEWS) setTimeout(() => {
 const remindersSection0 = remindersSection;
 remindersSection = function(){
   const html = remindersSection0();
+  // the reminders page found no push in this browser: it can be asked again (in Chrome, say, or after an update)
+  if(!PUSH.ios && REMIND_PAGE && LS.get(CP_NO_PUSH_KEY) === '1')
+    return html + `<p class="note center"><a class="btn link" href="${REMIND_PAGE}?back=${encodeURIComponent(APP_URL)}&lang=${LANG === 'cy' ? 'cy' : 'en'}">${ic('refresh')} ${tr('Try again')}</a></p>`;
   if(PUSH.ios || PUSH.status() !== 'on') return html;
   return html + `<p class="note center"><button class="btn link" data-act="notif-on">${ic('refresh')} ${tr('Reminders not arriving? Check them')}</button></p>`;
+};
+
+/* The reminders' language follows the app's at once (the sender writes them in it), not only on the next opening. */
+const saveLanguage0 = saveLanguage;
+saveLanguage = async function(l){
+  await saveLanguage0(l);
+  if(PUSH.status() === 'on') quiet(PUSH.sync());
 };
 
 /* ---- Settings and the first screen: the test version, and the reCAPTCHA notice ---- */

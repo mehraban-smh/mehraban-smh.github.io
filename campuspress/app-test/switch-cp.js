@@ -43,7 +43,7 @@
     pin: 'switch_cp_pin', device: 'switch_cp_device', join: 'switch_cp_join', tries: 'switch_cp_tries',
     dt: 'switch_cp_rem_token', remLast: 'switch_cp_rem_last', pushBack: 'switch_cp_push_back',
     rc: 'switch_cp_rc', refused: 'switch_cp_refused', lastErr: 'switch_cp_last_error',
-    copied: 'switch_cp_copied', hoursBack: 'switch_cp_hours_back' };
+    copied: 'switch_cp_copied', hoursBack: 'switch_cp_hours_back', profAt: 'switch_cp_prof_at' };
   const STORE_KEY = 'switch_comfort_proto_v1';      // the app's own check-ins on this phone
 
   /* ---- participant ID and runner name from the joining entry's number ---- */
@@ -227,16 +227,17 @@
   const hasAnswers = p => !!(p && (p.gender || (p.home && typeof p.home === 'object' && Object.keys(p.home).length)));
   const copyOf = p => { const c = Object.assign({}, p); ['code', 'entry', 'approved', 'name', 'race_hidden', 'alias', 'alias_colour'].forEach(k => { delete c[k]; }); return c; };
   function fromMine(code, entries) {
-    let prof = null, hours = null;
+    let prof = null, hours = null, profAt = '';
     const rows = new Map();
     entries.forEach(({ kind, data: d }) => {
       if (!d || typeof d !== 'object') return;
       if (kind === 'join') {             // the answers as given when joining (an entry locked afterwards by the research team)
         prof = { home: d.home || null, lang: d.lang || null, joined: d.sent || null };
         ['gender', 'age_band', 'height_band', 'weight_band', 'sensitivity', 'email'].forEach(k => { if (d[k] !== undefined) prof[k] = d[k]; });
+        profAt = d.queued || d.sent || profAt;
       }
-      if (d.full && typeof d.full === 'object') prof = Object.assign({}, d.full);
-      else if (kind === 'profile' && prof) { Object.assign(prof, d.fields || {}); if (d.home && typeof d.home === 'object') prof.home = d.home; }
+      if (d.full && typeof d.full === 'object') { prof = Object.assign({}, d.full); profAt = d.queued || d.sent || profAt; }
+      else if (kind === 'profile' && prof) { Object.assign(prof, d.fields || {}); if (d.home && typeof d.home === 'object') prof.home = d.home; profAt = d.queued || d.sent || profAt; }
       if (kind === 'checkin' && d.client_id) {
         const r = Object.assign({}, d, { participant: code, created_at: d.sent || d.ts });
         ['v', 'sent', 'refused', 'queued'].forEach(k => { delete r[k]; });
@@ -244,10 +245,11 @@
       }
       if (kind === 'reminder' && d.hours && typeof d.hours === 'object') hours = d.hours;
     });
-    return { prof, rows: Array.from(rows.values()), hours };
+    return { prof, rows: Array.from(rows.values()), hours, profAt };
   }
-  /* The other devices' check-ins (and the answers, when this phone has none), at most once a minute; the three reads
-   * of a pull wait for the same one. A failure leaves what the phone has. */
+  /* The other devices' check-ins, and the answers (with the language) when another device changed them after this one
+   * last did, at most once a minute; the three reads of a pull wait for the same one. A failure leaves what the phone
+   * has. K.profAt: when this phone's answers were last changed (here, or taken from the site). */
   let mineAt = 0, mineRun = null;
   function syncMine(code) {
     const pr = LS.json(K.pin);
@@ -261,10 +263,11 @@
       const have = new Map((all[code] || []).map(r => [r.client_id, r]));
       back.rows.forEach(r => { if (!have.has(r.client_id)) have.set(r.client_id, r); });
       all[code] = Array.from(have.values()); LS.put(K.rows, all);
-      const p = profile();
-      if (back.prof && p && p.code === code && !hasAnswers(p)) {
+      const p = profile(), mine0 = LS.get(K.profAt) || '';
+      if (back.prof && p && p.code === code && (!hasAnswers(p) || (back.profAt && back.profAt > mine0))) {
         LS.put(K.profile, Object.assign({}, p, back.prof, { code, entry: p.entry, approved: true, alias: p.alias, alias_colour: p.alias_colour }));
         LS.set(K.copied, code);
+        if (back.profAt) LS.set(K.profAt, back.profAt);
       }
     }).catch(() => {}).finally(() => { mineRun = null; });
     return mineRun;
@@ -326,7 +329,10 @@
   }
   const quietFlush = () => { flushOutbox().catch(() => {}); };
 
-  /* ---- the race board: the newest figures of each runner, from the public race page ---- */
+  /* ---- the race board: every runner's figures, from the public race page ----
+   * Each check-in carries its runner's figures for that week and month. The board for a period takes, for each
+   * runner, the newest figures of that period (raceFor), so last week's final standings still come from last week's
+   * newest check-in once the runner has checked in this week. */
   let board = null, boardAt = 0;
   async function raceBoard() {
     if (board && Date.now() - boardAt < 60000) return board;
@@ -334,13 +340,18 @@
     if (!r.ok) throw new Error('race ' + r.status);
     const doc = new DOMParser().parseFromString(await r.text(), 'text/html');
     const t = doc.querySelector('table.form_results');
-    const latest = new Map();
+    const all = [];
     (t ? t.textContent : '').replace(/\{"a":"[^"{}]*"[^{}]*\}/g, s => {
-      try { const x = JSON.parse(s); if (x && x.a && (!latest.has(x.a) || (x.t || 0) >= (latest.get(x.a).t || 0))) latest.set(x.a, x); } catch (e) {}
+      try { const x = JSON.parse(s); if (x && x.a) all.push(x); } catch (e) {}
       return s;
     });
-    board = Array.from(latest.values()); boardAt = Date.now();
+    board = all; boardAt = Date.now();
     return board;
+  }
+  function raceFor(snaps, key, from) {
+    const latest = new Map();
+    snaps.forEach(x => { if (x[key] === from && (!latest.has(x.a) || (x.t || 0) >= (latest.get(x.a).t || 0))) latest.set(x.a, x); });
+    return Array.from(latest.values());
   }
 
   /* ---- wrong PINs on this phone: five in a row, then a pause (15 minutes, then an hour, then a day) ---- */
@@ -405,9 +416,10 @@
         alias_colour: colourOf(r.id), lang: data.lang, joined: now() });
       const chk = await pinCheck(code, fields.pin);
       LS.put(K.pin, { code, h: chk });
+      LS.set(K.profAt, now());
       LS.put(K.join, { join: data.join, code, key });
       // ties the joining entry to the ID, with a copy of the answers to bring back when signing in on another phone
-      queueOut('pin', code, { pin_check: chk, join_entry: r.id, join: data.join, full: copyOf(LS.json(K.profile)) });
+      queueOut('pin', code, { pin_check: chk, join_entry: r.id, join: data.join, full: copyOf(LS.json(K.profile)) }, raceSnap(code));
       LS.set(K.copied, code);
       return signedRow(code, { is_new: true, home: data.home, pin_set: true, lang: data.lang, alias: aliasOf(r.id), device_key: key });
     },
@@ -427,17 +439,19 @@
       }
       /* Another phone, or this one after the app was removed: the participant's answers, check-ins and home hours come
        * back from the site (readMine). No entries for this ID and PIN while the ID has locked entries: a wrong PIN.
-       * No locked entries at all (nothing sent yet, or all sent by an earlier version of this app): nothing to
-       * bring back or check the PIN against, and the entry below lets the research team check it. */
-      let mine = null;
-      try { mine = await readMine(code, chk); } catch (e) { if (e.offline) throw e; }
-      if (mine && !mine.entries.length && mine.any) return wrongPin(code);
+       * No locked entries at all: no such participant (a mistyped ID), as the database said before. When the site
+       * cannot be read, nothing is taken on trust: the participant is asked to try again. */
+      let mine;
+      try { mine = await readMine(code, chk); }
+      catch (e) { if (e.offline) throw e; throw new Error('The study site could not be checked just now. Please try again in a moment.'); }
+      if (mine && !mine.entries.length) return mine.any ? wrongPin(code) : { status: 'not_found' };
       LS.del(K.tries);
       const id = entryOf(code), back = mine ? fromMine(code, mine.entries) : { prof: null, rows: [], hours: null };
       const prof = Object.assign({ home: null, lang: null }, back.prof || {}, { code, entry: id, approved: true, alias: aliasOf(id), alias_colour: colourOf(id) });
       LS.put(K.profile, prof);
       LS.put(K.pin, { code, h: chk });
       if (back.prof) LS.set(K.copied, code);
+      if (back.profAt) LS.set(K.profAt, back.profAt); else LS.del(K.profAt);
       const all = LS.json(K.rows) || {}; all[code] = back.rows; LS.put(K.rows, all);
       if (back.hours) LS.put(K.hoursBack, back.hours); else LS.del(K.hoursBack);
       mineAt = Date.now();
@@ -452,6 +466,7 @@
       Object.keys(fields || {}).forEach(k => { p[k] = fields[k]; });
       if (home && typeof home === 'object') p.home = home;
       LS.put(K.profile, p);
+      LS.set(K.profAt, now());
       queueOut('profile', code, { fields: fields || {}, home: home || null, full: copyOf(p) });
       LS.set(K.copied, code);
       return p;
@@ -463,11 +478,13 @@
       const code = S.participant(); if (!code || !S.key()) throw notSignedIn();
       const p = S.period(period), me = meRow(code), key = period === 'month' ? 'm' : 'w';
       const mine = S.pointsIn(S.score(rowsFor(code, true)), p.from, p.to);
-      let runners = [];
-      try {
-        runners = (await raceBoard()).filter(x => x.a !== me.alias && x[key] === p.from)
-          .map(x => ({ alias: x.a, colour: Number(x.c) || 0, points: Number(x[key + 'p']) || 0, checkins: Number(x[key + 'c']) || 0, goal_days: Number(x[key + 'g']) || 0, is_me: false }));
-      } catch (e) {}
+      /* every runner on the board, as the database listed every participant: those with no figures for this period
+       * on 0 points. A board that cannot be read is not hidden: the app says so and tries again, as before. */
+      const snaps = await raceBoard(), inP = new Map(raceFor(snaps, key, p.from).map(x => [x.a, x])), seen = new Map();
+      snaps.forEach(x => { if (x.a !== me.alias && (!seen.has(x.a) || (x.t || 0) >= (seen.get(x.a).t || 0))) seen.set(x.a, x); });
+      const runners = Array.from(seen.values()).map(s0 => { const x = inP.get(s0.a);
+        return x ? { alias: x.a, colour: Number(x.c) || 0, points: Number(x[key + 'p']) || 0, checkins: Number(x[key + 'c']) || 0, goal_days: Number(x[key + 'g']) || 0, is_me: false }
+          : { alias: s0.a, colour: Number(s0.c) || 0, points: 0, checkins: 0, goal_days: 0, is_me: false }; });
       runners.push({ alias: me.alias, colour: me.alias_colour || 0, points: mine.points, checkins: mine.checkins, goal_days: mine.goal_days, is_me: true });
       runners.forEach(r => { r.rank = 1 + runners.filter(o => o.points > r.points).length; });
       runners.sort((a, b) => a.rank - b.rank || (b.is_me ? 1 : 0) - (a.is_me ? 1 : 0) || a.alias.localeCompare(b.alias));
@@ -476,7 +493,16 @@
         me: { alias: me.alias, colour: me.alias_colour || 0, points: mr.points, rank: mr.rank, hidden: false }, runners };
     },
     async setRaceHidden() { return false; },
-    async forgetDevice() { quietFlush(); },
+    /* signing out: what waits is sent first, then this phone keeps nothing of the participant's (answers, email, the
+     * PIN check, the check-ins brought back), as the app clears its own; wrong-PIN pauses stay */
+    async forgetDevice() {
+      const pr0 = LS.json(K.pin), code0 = pr0 ? pr0.code : null;
+      try { await flushOutbox(); } catch (e) {}
+      const pr1 = LS.json(K.pin);
+      if (pr1 && pr1.code !== code0) return;                    // someone signed in again while that was sent
+      [K.profile, K.pin, K.rows, K.copied, K.profAt, K.hoursBack, K.join, K.lastErr, K.refused].forEach(k => LS.del(k));
+      board = null; mineAt = 0;
+    },
     async approval(code) { return /^\d{4}$/.test(String(code || '')) ? { approved: true } : null; },
     async saveSubscription() { return false; },
     async updateSchedule() { return null; },

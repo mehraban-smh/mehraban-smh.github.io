@@ -61,6 +61,14 @@ sw_line = "if('serviceWorker' in navigator){ navigator.serviceWorker.register('s
 assert app.count(sw_line) == 1
 app = app.replace(sw_line, rd(os.path.join(HERE, 'cp-app.js')) + '\n')
 
+# iPhone reminders here come by Declarative Web Push (no service worker on this site), which needs iOS 18.4, not 16.4:
+# the app's texts (and their Welsh, whose keys are the English texts) say so
+def ios184(code, n):
+    out, k = re.subn(r'iOS(&nbsp;| )16\.4', r'iOS\g<1>18.4', code)
+    assert k == n, (n, k)
+    return out
+app = ios184(app, 2)
+
 parts = []
 for f in css_files:
     css = rd(os.path.join(SRC, 'checkin', f))
@@ -70,6 +78,7 @@ parts.append({'t': 'css', 'c': rd(os.path.join(HERE, 'cp.css'))})
 for f in js_files:
     if f == '../config.js': code = conf
     elif f == 'app.js': code = app
+    elif f == 'i18n.js': code = ios184(rd(os.path.join(SRC, 'checkin', f)), 4)
     else: code = rd(os.path.join(SRC, 'checkin', f) if not f.startswith('../') else os.path.join(SRC, f[3:]))
     parts.append({'t': 'js', 'n': f, 'c': code})
     if f == '../switch-api.js':

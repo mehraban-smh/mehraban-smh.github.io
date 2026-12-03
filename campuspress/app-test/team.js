@@ -88,7 +88,10 @@
 
   /* ---- downloads ---- */
   function csv(rows, cols) {
-    const q = v => { let s = cell(v); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return /[",\n\r;]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+    // text Excel would run as a formula gets an apostrophe; real numbers (a TSV of -2, a time-zone offset) stay numbers
+    const q = v => { if (typeof v === 'number') return Number.isFinite(v) ? String(v) : ''; let s = cell(v);
+      if (/^\s*[=+\-@\t\r]/.test(s) && !/^[+-]?\d+(\.\d+)?$/.test(s.trim())) s = "'" + s;
+      return /[",\n\r;]/.test(s) || /^\s|\s$/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
     return '﻿' + [cols.join(',')].concat(rows.map(r => cols.map(c => q(r[c])).join(','))).join('\r\n');
   }
   function download(name, text) {

@@ -13,16 +13,24 @@
     const mon = new Date(d.getTime() - dow * 86400000).toISOString().slice(0, 10);
     return { week: mon, month: today.slice(0, 8) + '01' };
   }
+  // every runner's figures (one set with each check-in, and one on 0 points from joining)
   function runners() {
-    const t = document.querySelector('table.form_results'), latest = new Map();
+    const t = document.querySelector('table.form_results'), all = [];
     (t ? t.textContent : '').replace(/\{"a":"[^"{}]*"[^{}]*\}/g, s => {
-      try { const x = JSON.parse(s); if (x && x.a && (!latest.has(x.a) || (x.t || 0) >= (latest.get(x.a).t || 0))) latest.set(x.a, x); } catch (e) {}
+      try { const x = JSON.parse(s); if (x && x.a) all.push(x); } catch (e) {}
       return s;
     });
-    return Array.from(latest.values());
+    return all;
   }
+  // each runner's newest figures for this period; runners with none for it on 0 points, as in the app
   function board(list, key, from) {
-    const rows = list.filter(x => x[key] === from).map(x => ({ a: x.a, c: Number(x.c) || 0, p: Number(x[key + 'p']) || 0, n: Number(x[key + 'c']) || 0 }))
+    const inP = new Map(), seen = new Map();
+    list.forEach(x => {
+      if (x[key] === from && (!inP.has(x.a) || (x.t || 0) >= (inP.get(x.a).t || 0))) inP.set(x.a, x);
+      if (!seen.has(x.a) || (x.t || 0) >= (seen.get(x.a).t || 0)) seen.set(x.a, x);
+    });
+    const rows = Array.from(seen.values()).map(s0 => { const x = inP.get(s0.a);
+      return x ? { a: x.a, c: Number(x.c) || 0, p: Number(x[key + 'p']) || 0, n: Number(x[key + 'c']) || 0 } : { a: s0.a, c: Number(s0.c) || 0, p: 0, n: 0 }; })
       .sort((a, b) => b.p - a.p || a.a.localeCompare(b.a));
     rows.forEach(r => { r.rank = 1 + rows.filter(o => o.p > r.p).length; });
     return rows;
