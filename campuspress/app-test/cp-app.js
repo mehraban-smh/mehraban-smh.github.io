@@ -201,10 +201,11 @@ SCREENS.signin = () => signin0().replace('<div class="actions"><button class="bt
 /* ---- when the site refuses an entry ----
  * The University site checks each entry from someone who is not signed in with Google reCAPTCHA, which now and then
  * refuses a real person (switch-cp.js). Nothing is lost: check-ins wait in the app's queue, other entries in the
- * outbox. They are tried again on the next tap or key press in the app (at most every 20 seconds), every minute while
- * the app is open, and when it comes back to the screen. Check-ins waiting more than two minutes show on Today, with
- * Send now. */
-const CP_RETRY_MS = 20000, CP_NOTE_AFTER_MS = 2 * 60000;
+ * outbox. They are tried again on a tap or key press in the app (at most once a minute), every five minutes while the
+ * app is open, and when it comes back to the screen. Each try asks reCAPTCHA again, and a visit that asks very often
+ * looks less like a person, so the app does not try more often than that. Check-ins waiting more than two minutes show
+ * on Today, with Send now. */
+const CP_RETRY_MS = 60000, CP_IDLE_MS = 5 * 60000, CP_NOTE_AFTER_MS = 2 * 60000;
 let cpLastTry = 0, cpNoteShown = false;
 const cpWaiting = () => PARTICIPANT ? SWITCH.pending().filter(r => r.participant === PARTICIPANT && !isHeld(r)) : [];
 const cpOverdue = () => cpWaiting().filter(r => Date.now() - (Date.parse(r.ts) || 0) > CP_NOTE_AFTER_MS).length;
@@ -226,7 +227,7 @@ function cpRetry(force){
 }
 document.addEventListener('pointerdown', e => { if(!(e.target && e.target.closest && e.target.closest('[data-cpact]'))) cpRetry(false); }, { capture:true, passive:true });
 document.addEventListener('keydown', () => { cpRetry(false); }, { capture:true });
-setInterval(() => { if(document.hidden) return; cpRetry(false); if(cpNoteChanged()) rerender(); }, 60000);
+setInterval(() => { if(document.hidden) return; if(Date.now() - cpLastTry >= CP_IDLE_MS) cpRetry(false); if(cpNoteChanged()) rerender(); }, 60000);
 document.addEventListener('click', e => {
   const b = e.target && e.target.closest && e.target.closest('[data-cpact="send-now"]'); if(!b) return;
   b.disabled = true;
@@ -250,10 +251,10 @@ SCREENS.today = () => {
   return i < 0 ? note + html : html.slice(0, i) + note + html.slice(i);
 };
 
-/* Right after a check-in, and whenever a try is refused, the app does not wait for the next minute or tap: it tries
- * again after 20, 45 and 90 seconds (then every minute, as above). A new check-in or coming back to the app starts
- * that again. The thank-you screen shows whether the check-in has reached the study: sending, sent, or not sent yet. */
-const CP_SOON_MS = [20000, 45000, 90000];
+/* Right after a check-in, when it is refused, the app does not wait for a tap: it tries again after 1, 3 and 10
+ * minutes (then as above). A new check-in or coming back to the app starts that again. The thank-you screen shows
+ * whether the check-in has reached the study: sending, sent, or not sent yet. */
+const CP_SOON_MS = [60000, 180000, 600000];
 let cpSoon = null, cpSoonStep = 0, cpSending = 0;
 function cpSendHTML(){
   const l = votes()[0];
@@ -273,7 +274,7 @@ SCREENS.done = () => {
 };
 const flushPending0 = flushPending;
 flushPending = async function(){
-  cpSending++; cpSendLine();
+  cpSending++; cpLastTry = Date.now(); cpSendLine();
   try { return await flushPending0(); }
   finally {
     cpSending--; cpSendLine();

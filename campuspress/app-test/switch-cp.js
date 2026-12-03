@@ -378,7 +378,11 @@
       ['comfort', 'comfort_score', 'humidity', 'air_pref', 'hold_until'].forEach(k => { delete rec[k]; });
       let r;
       try { r = await send('checkin', rec.participant, rec, raceSnap(rec.participant, rec), remToken() ? remRec(rec.participant, 'ci', { ts: rec.ts }) : null); }
-      catch (e) { if (e.offline) throw e; return { ok: false, status: e.status || 500, text: e.message }; }
+      catch (e) {
+        if (e.offline) throw e;
+        noteErr('app', e.status, (e && e.name ? e.name + ': ' : '') + (e && e.message || e));   // failed on the phone, before or while sending
+        return { ok: false, status: e.status || 500, text: e.message };
+      }
       if (!r.ok) return { ok: false, status: r.status, text: r.text };
       const sent = LS.json(K.sent) || {}; sent[rec.client_id] = now(); LS.put(K.sent, sent);
       board = null;
