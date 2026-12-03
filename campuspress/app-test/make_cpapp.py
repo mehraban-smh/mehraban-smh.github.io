@@ -8,7 +8,7 @@ usage: python make_cpapp.py <switch folder> <site base url> <out folder> [--form
   app-test-race/    [formresults id=3 fields="14"] and the race board (out/race-page.html): anonymous runners only
   app-test-remind/  [formresults id=3 fields="16"]: the locked reminder records, for the reminder sender
   app-test-mine/    two Formidable Views of the form: a participant's own entries for the right lock (?k=), and
-                    whether a participant (?p=) has locked entries at all; the app reads them back from there
+                    whether a participant (?who=) has locked entries at all; the app reads them back from there
   app-test-team/    private: [formresults id=3] and the team page (out/team-page.html)
 
 The app's own files (switch/checkin, config.js, switch-api.js) are used as they are. switch-cp.js replaces the database

@@ -194,7 +194,7 @@
    * The lock on each entry (the form's "lock" field) is 'L' and SHA-256 of 'homepulse-lock|' and the PIN check, so only
    * someone with the participant ID and the PIN can make it. The page cp.mine has two Formidable Views: the first lists
    * the entries whose lock is 'L' and the k in the page's address ("HPM|entry|kind|data|HPE" each, "HPNONE" when
-   * there are none, and nothing without the right k); the second says "HPX" when the participant p has locked entries
+   * there are none, and nothing without the right k); the second says "HPX" when the participant "who" has locked entries
    * at all ("HPNOX" when not), which tells a wrong PIN from a participant with nothing locked yet. */
   const lockOf = h => sha256('homepulse-lock|' + h);
   const unb64 = s => new TextDecoder().decode(Uint8Array.from(atob(s), c => c.charCodeAt(0)));
@@ -202,7 +202,7 @@
     if (!CP.mine) return null;
     const k = await lockOf(h);
     let r;
-    try { r = await fetch(CP.mine + (CP.mine.includes('?') ? '&' : '?') + 'p=' + encodeURIComponent(code) + '&k=' + k + '&hp=' + Date.now(), { credentials: 'same-origin', cache: 'no-store' }); }
+    try { r = await fetch(CP.mine + (CP.mine.includes('?') ? '&' : '?') + 'who=' + encodeURIComponent(code) + '&k=' + k + '&hp=' + Date.now(), { credentials: 'same-origin', cache: 'no-store' }); }
     catch (e) { throw offline(); }
     if (!r.ok) throw Object.assign(new Error('The study site did not answer (' + r.status + ')'), { status: r.status });
     const doc = new DOMParser().parseFromString(await r.text(), 'text/html');

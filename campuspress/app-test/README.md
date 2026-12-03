@@ -18,5 +18,5 @@ Pages on the site (https://homepulse.swansea.ac.uk/): `app-test/` (the app), `ap
 Signing in on another phone: every entry for a participant carries a lock made from their ID and PIN (the form's
 "lock" field, 19). `app-test-mine/` shows a participant's own entries only for the right lock (View 48: lock is
 `L[get param=k]`, sorted by entry ID; it shows nothing without it) and says whether an ID has locked entries at all
-(View 49: participant is `[get param=p]` and lock starts with `L`, limit 1), so the app can bring back the answers,
+(View 49: participant is `[get param=who]` and lock starts with `L`; not `p`, which WordPress keeps for itself), so the app can bring back the answers,
 check-ins and home hours, and tell a wrong PIN.
