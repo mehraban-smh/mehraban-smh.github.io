@@ -48,7 +48,9 @@
    * When the form has fewer entries than at the last visit (some were deleted), everything is read again. "Forget
    * the copy" removes the copy from this browser. An older page had the entries in a table on this page itself
    * ([formresults]); that is read too. */
-  const DB = 'homepulse-team', STORE = 'entries', COUNT_KEY = 'homepulse-team-count', AT_ONCE = 4;
+  // one copy per data page (its address), so a test page on the same site keeps its own
+  let DB = 'homepulse-team', COUNT_KEY = 'homepulse-team-count';
+  const STORE = 'entries', AT_ONCE = 4;
   const idb = () => new Promise((res, rej) => { const o = indexedDB.open(DB, 1); o.onupgradeneeded = () => o.result.createObjectStore(STORE, { keyPath: 'id' }); o.onsuccess = () => res(o.result); o.onerror = () => rej(o.error); });
   const idbAll = async () => { const db = await idb(); return new Promise((res, rej) => { const q = db.transaction(STORE).objectStore(STORE).getAll(); q.onsuccess = () => res(q.result || []); q.onerror = () => rej(q.error); }); };
   const idbPut = async rows => { if (!rows.length) return; const db = await idb(); return new Promise((res, rej) => { const tx = db.transaction(STORE, 'readwrite'); rows.forEach(r => tx.objectStore(STORE).put(r)); tx.oncomplete = res; tx.onerror = () => rej(tx.error); }); };
@@ -77,6 +79,8 @@
     }
     const src = root.dataset.src, limit = Number(root.dataset.limit) || 1000, param = root.dataset.page || '';
     if (!src) return null;
+    const where = new URL(src, location.href).pathname;
+    DB = 'homepulse-team ' + where; COUNT_KEY = 'homepulse-team-count ' + where;
     let have = [], last = null;
     try { have = await idbAll(); } catch (e) { have = []; }
     try { last = localStorage.getItem(COUNT_KEY) == null ? null : Number(localStorage.getItem(COUNT_KEY)); } catch (e) {}
