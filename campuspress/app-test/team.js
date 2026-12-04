@@ -39,26 +39,31 @@
   const cell = v => Array.isArray(v) ? v.join('; ') : v && typeof v === 'object' ? JSON.stringify(v) : v == null ? '' : String(v);
 
   /* ---- the entries ----
-   * The private data page (the root's data-src) lists the form's entries with a Formidable View, oldest first, at
-   * most data-limit of them after the entry number in ?after= (HPT|entry|kind|participant|device|data|HPE each), and
-   * before them how many entries the form has (HPTCOUNT n HPTCOUNTEND). This page reads them in pieces and keeps a
-   * copy in this browser (IndexedDB), so the next visit reads only the new ones. When the form holds fewer entries
-   * than the copy (some were deleted), everything is read again. "Forget the copy" removes it from this browser.
-   * An older page had the entries in a table on this page itself ([formresults]); that is read too. */
-  const DB = 'homepulse-team', STORE = 'entries';
+   * The private data page (the root's data-src) lists the form's entries with a Formidable View, oldest first, newer
+   * than the entry number in ?after=, in pages of data-limit entries (HPT|entry|kind|participant|device|data|HPE
+   * each); the page number goes in the View's own parameter (data-page, e.g. frm-page-87=2), and the View's page
+   * links say how many pages there are. Before the entries the page says how many entries the form has
+   * (HPTCOUNT n HPTCOUNTEND). This page reads the first page, then the others four at a time (the site takes several
+   * seconds for each), and keeps a copy in this browser (IndexedDB), so the next visit reads only the new entries.
+   * When the form has fewer entries than at the last visit (some were deleted), everything is read again. "Forget
+   * the copy" removes the copy from this browser. An older page had the entries in a table on this page itself
+   * ([formresults]); that is read too. */
+  const DB = 'homepulse-team', STORE = 'entries', COUNT_KEY = 'homepulse-team-count', AT_ONCE = 4;
   const idb = () => new Promise((res, rej) => { const o = indexedDB.open(DB, 1); o.onupgradeneeded = () => o.result.createObjectStore(STORE, { keyPath: 'id' }); o.onsuccess = () => res(o.result); o.onerror = () => rej(o.error); });
   const idbAll = async () => { const db = await idb(); return new Promise((res, rej) => { const q = db.transaction(STORE).objectStore(STORE).getAll(); q.onsuccess = () => res(q.result || []); q.onerror = () => rej(q.error); }); };
   const idbPut = async rows => { if (!rows.length) return; const db = await idb(); return new Promise((res, rej) => { const tx = db.transaction(STORE, 'readwrite'); rows.forEach(r => tx.objectStore(STORE).put(r)); tx.oncomplete = res; tx.onerror = () => rej(tx.error); }); };
   const idbClear = async () => { const db = await idb(); return new Promise((res, rej) => { const tx = db.transaction(STORE, 'readwrite'); tx.objectStore(STORE).clear(); tx.oncomplete = res; tx.onerror = () => rej(tx.error); }); };
-  async function readPiece(src, after) {
-    const r = await fetch(src + (src.includes('?') ? '&' : '?') + 'after=' + after + '&hp=' + Date.now(), { credentials: 'same-origin', cache: 'no-store' });
+  async function readPiece(src, after, param, page) {
+    const r = await fetch(src + (src.includes('?') ? '&' : '?') + 'after=' + after + (param && page > 1 ? '&' + param + '=' + page : '') + '&hp=' + Date.now(), { credentials: 'same-origin', cache: 'no-store' });
     if (!r.ok) throw new Error('The data page answered ' + r.status);
-    const txt = await r.text();
+    const html = await r.text(), txt = html.replace(/<[^>]*>/g, '');   // the site puts the data (a paragraph field) in <p>
     if (!/HPTSTART|HPTEND0/.test(txt)) throw new Error('The data page has no entries list. Are you signed in to the site as an administrator?');
     const c = /HPTCOUNT\s*([\d,]+)\s*HPTCOUNTEND/.exec(txt), rows = [];
-    const re = /HPT\|(\d+)\|([\w-]*)\|(\d*)\|([\w-]*)\|\s*([^|<]*?)\s*\|HPE/g;
+    const re = /HPT\|(\d+)\|([\w-]*)\|(\d*)\|([\w-]*)\|\s*([^|]*?)\s*\|HPE/g;
     for (let m; (m = re.exec(txt));) rows.push({ id: Number(m[1]), kind: m[2], participant: m[3], device: m[4], data: m[5] });
-    return { rows, count: c ? Number(c[1].replace(/,/g, '')) : null };
+    let pages = 1;                                                     // the highest page number in the View's page links
+    if (param) { const pr = new RegExp(param.replace(/[^\w-]/g, '') + '=(\\d+)', 'g'); for (let m; (m = pr.exec(html));) pages = Math.max(pages, Number(m[1])); }
+    return { rows, pages, count: c ? Number(c[1].replace(/,/g, '')) : null };
   }
   async function loadEntries(root, note) {
     const t = document.querySelector('table.form_results');
@@ -70,25 +75,40 @@
         return { n: i, kind: get('kind'), participant: get('participant'), device: get('device'), data: decode(get('data')) || {}, race: get('race') };
       });
     }
-    const src = root.dataset.src, limit = Number(root.dataset.limit) || 1000;
+    const src = root.dataset.src, limit = Number(root.dataset.limit) || 1000, param = root.dataset.page || '';
     if (!src) return null;
-    let have = [];
+    let have = [], last = null;
     try { have = await idbAll(); } catch (e) { have = []; }
+    try { last = localStorage.getItem(COUNT_KEY) == null ? null : Number(localStorage.getItem(COUNT_KEY)); } catch (e) {}
+    const num = n => n.toLocaleString('en-GB');
     for (let fresh = false; ; fresh = true) {
       const byId = new Map(have.map(r => [r.id, r]));
-      let after = have.reduce((n, r) => Math.max(n, r.id), 0), count = null;
+      const add = async rows => { rows.forEach(r => byId.set(r.id, r)); try { await idbPut(rows); } catch (e) {} };
+      let after = have.reduce((n, r) => Math.max(n, r.id), 0), count = null, deleted = false;
+      const say = () => note(`Reading entries… ${num(byId.size)}${count != null ? ' of ' + num(count) : ''}`);
       for (;;) {
-        note(`Reading entries… ${byId.size} so far`);
-        const p = await readPiece(src, after);
-        if (p.count != null) count = p.count;
-        p.rows.forEach(r => byId.set(r.id, r));
-        try { await idbPut(p.rows); } catch (e) {}
-        // done when this browser has as many entries as the site counts (or, without a count, at a short piece)
-        if (!p.rows.length || (count != null ? byId.size >= count : p.rows.length < limit)) break;
-        after = p.rows[p.rows.length - 1].id;
+        say();
+        const first = await readPiece(src, after, param, 1);
+        if (first.count != null) count = first.count;
+        // the form has fewer entries than at the last visit: some were deleted there, so read everything again (once)
+        if (!fresh && byId.size && count != null && last != null && count < last) { deleted = true; break; }
+        await add(first.rows);
+        let full = first.rows.length >= limit;
+        if (param && first.pages > 1) {
+          const queue = [], sizes = new Map();
+          for (let p = 2; p <= first.pages; p++) queue.push(p);
+          say();
+          await Promise.all(Array.from({ length: Math.min(AT_ONCE, queue.length) }, async () => {
+            while (queue.length) { const p = queue.shift(), x = await readPiece(src, after, param, p); sizes.set(p, x.rows.length); await add(x.rows); say(); }
+          }));
+          full = (sizes.get(first.pages) || 0) >= limit;
+        }
+        // a full last page: more may have come in while reading (or the page links stopped short), so read on from there
+        if (!full) break;
+        after = Math.max(...byId.keys());
       }
-      // fewer entries on the site than here: some were deleted there, so read everything again (once)
-      if (count != null && count < byId.size && !fresh) { try { await idbClear(); } catch (e) {} have = []; continue; }
+      if (deleted) { try { await idbClear(); } catch (e) {} have = []; continue; }
+      if (count != null) try { localStorage.setItem(COUNT_KEY, String(count)); } catch (e) {}
       return Array.from(byId.values()).sort((a, b) => a.id - b.id).map((r, i) => ({ n: i, id: r.id, kind: r.kind, participant: r.participant, device: r.device, data: decode(r.data) || {}, race: '' }));
     }
   }
@@ -257,7 +277,7 @@
         if (a === 'clear') { state.sel = null; redraw(); }
         if (a === 'more') { state.more = true; redraw(); }
         if (a === 'pin') { state.pin = state.pin === state.sel ? null : state.sel; redraw(); }
-        if (a === 'forget') { idbClear().then(() => note('The copy in this browser is removed. Reload the page to read the entries again.'), () => note('The copy could not be removed.')); }
+        if (a === 'forget') { try { localStorage.removeItem(COUNT_KEY); } catch (e) {} idbClear().then(() => note('The copy in this browser is removed. Reload the page to read the entries again.'), () => note('The copy could not be removed.')); }
         return;
       }
       if (r) { state.sel = state.sel === r.dataset.code ? null : r.dataset.code; state.more = false; state.pin = null; redraw(); }

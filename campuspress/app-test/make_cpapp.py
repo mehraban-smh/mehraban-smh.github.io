@@ -1,6 +1,6 @@
 """The HomePulse check-in app, the race board and the research team page as CampusPress page contents.
 usage: python make_cpapp.py <switch folder> <site base url> <out folder> [--form=3] [--fields=10,11,12,13,14,16,19]
-                            [--views=team:87,race:88,remind:89+90] [--team-limit=2000]
+                            [--views=team:87,race:88,remind:89+90] [--team-limit=1000]
                             [--remkey=<file with the reminder public key>] [--remind-page=<the Android reminders page>]
 
 <site base url> is the CampusPress site, e.g. https://homepulse.swansea.ac.uk/ ; the pages it expects next to the app:
@@ -14,8 +14,9 @@ usage: python make_cpapp.py <switch folder> <site base url> <out folder> [--form
   app-test-mine/    two Formidable Views of the form: a participant's own entries for the right lock (?k=), newer than
                     ?after=, and whether a participant (?who=) has locked entries at all; the app reads them from there
   app-test-team/    private: the team page (out/team-page.html)
-  app-test-team-data/  private: the team View (out/team-data-page.html): the entries in pieces of --team-limit
-                    (the View's own limit), newer than ?after=, and how many entries the form has
+  app-test-team-data/  private: the team View (out/team-data-page.html): the entries newer than ?after=, in pages of
+                    --team-limit (the View's own page size; the page in frm-page-<View>=), and how many entries the
+                    form has
 
 The app's own files (switch/checkin, config.js, switch-api.js) are used as they are. switch-cp.js replaces the database
 calls, and cp-app.js (put into app.js just before the app starts) adapts the reminders (Declarative Web Push on
@@ -29,7 +30,7 @@ opts = dict(a[2:].split('=', 1) for a in sys.argv[4:] if a.startswith('--') and 
 FORM = int(opts.get('form', '3'))
 FIELDS = dict(zip(['kind', 'participant', 'device', 'data', 'race', 'reminder', 'lock'], [int(x) for x in opts.get('fields', '10,11,12,13,14,16,19').split(',')]))
 VIEWS = {k: [int(x) for x in v.split('+')] for k, v in (a.split(':') for a in opts.get('views', 'team:87,race:88,remind:89+90').split(','))}
-TEAM_LIMIT = int(opts.get('team-limit', '2000'))
+TEAM_LIMIT = int(opts.get('team-limit', '1000'))
 views = lambda name: ''.join('[display-frm-data id=%d]' % v for v in VIEWS[name])
 HERE = os.path.dirname(os.path.abspath(__file__))
 BASE = BASE.rstrip('/') + '/'
@@ -185,7 +186,7 @@ io.open(os.path.join(OUT, 'app-page.html'), 'w', encoding='utf-8', newline='\n')
 
 team = '\n'.join([
     '<!-- wp:html -->',
-    '<div id="hp-team" data-src="../app-test-team-data/" data-limit="%d"></div>' % TEAM_LIMIT,
+    '<div id="hp-team" data-src="../app-test-team-data/" data-page="frm-page-%d" data-limit="%d"></div>' % (VIEWS['team'][0], TEAM_LIMIT),
     packed(rd(os.path.join(HERE, 'team.js'))),
     '<!-- /wp:html -->',
 ]) + '\n'

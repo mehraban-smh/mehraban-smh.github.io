@@ -22,7 +22,7 @@ No page lists every entry at once. Formidable Views of the HomePulse form (form 
 
 | View | Shows | Used by |
 |---|---|---|
-| 87 team data | `HPT|entry|kind|participant|device|data|HPE` for at most 2,000 entries after `?after=`, oldest first | `app-test-team-data/` (private) |
+| 87 team data | `HPT|entry|kind|participant|device|data|HPE` for the entries after `?after=`, oldest first, 1,000 a page (`frm-page-87=`) | `app-test-team-data/` (private) |
 | 88 race board | each participant's newest race figures (race not empty, participant "unique: newest") | `app-test-race/` |
 | 89 reminder records | the reminder column of the "reminder" entries | `app-test-remind/` |
 | 90 newest check-in per phone | the reminder column of each device's newest check-in | `app-test-remind/` |
@@ -30,9 +30,10 @@ No page lists every entry at once. Formidable Views of the HomePulse form (form 
 | 48 read-back | a participant's own entries for the right lock, after `?after=` | `app-test-mine/` |
 | 49 participant check | whether an ID has locked entries (at most one row) | `app-test-mine/` |
 
-- The team page reads the data page in pieces and keeps a copy in the browser (IndexedDB), so a later visit reads only
-  the new entries. The data page also says how many entries the form has (`[frm-stats id=10 type=count]`); when the
-  form has fewer than the copy (entries were deleted), the page reads everything again.
+- The team page reads the data page a page at a time (the first, then four at once: the site takes 3–9 seconds for
+  1,000 entries) and keeps a copy in the browser (IndexedDB), so a later visit reads only the new entries. The data
+  page also says how many entries the form has (`[frm-stats id=10 type=count]`); when the form has fewer than at the
+  last visit (entries were deleted), the page reads everything again.
 - The form's success message is `HPOK [id] HPEND[if 10 equals="join"] [display-frm-data id=91 before="[id]"][/if 10]`:
   a joining participant's runner name comes from how many joined before them. **Do not delete joining entries during
   the study**: a later participant could then get the same runner name as an earlier one.
