@@ -1,7 +1,9 @@
 /* HomePulse on the University's CampusPress site: the research team's page (a private page, so only the site's
- * administrators can open it). It reads the HomePulse form's entries from a private data page, in pieces (see
- * loadEntries), and shows them the way the study's dashboard does: the participants, their profiles and their
- * check-ins, with downloads for Excel (CSV), and each participant's PIN on request.
+ * administrators can open it). It reads the HomePulse form's entries from a private data page, in pieces, with
+ * cp-entries.js (loaded first; the research dashboard reads them the same way and shares the copy kept in the
+ * browser), and shows them the way the study's dashboard does: the participants, their profiles and their check-ins,
+ * with downloads for Excel (CSV), and each participant's PIN on request. A link (the root's data-dash) opens the
+ * research dashboard.
  *
  * Entries: kind (join, pin, profile, signin, checkin, reminder, contact), participant (the ID; empty on a joining
  * entry, which a "pin" entry ties to its ID), device (a random name per phone) and data ("x:" and the hex of the
@@ -9,13 +11,9 @@
  * one twice. */
 (function () {
   const ROOT_ID = 'hp-team';
-  const NAMES = ['Red Kite', 'Puffin', 'Otter', 'Grey Seal', 'Dolphin', 'Curlew', 'Kingfisher', 'Badger', 'Brown Hare', 'Heron',
-    'Oystercatcher', 'Barn Owl', 'Pine Marten', 'Red Fox', 'Wren', 'Robin', 'Gannet', 'Peregrine', 'Salmon', 'Dragonfly',
-    'Chough', 'Shearwater', 'Hedgehog', 'Red Squirrel', 'Gower Pony', 'Lapwing', 'Skylark', 'Mute Swan', 'Seahorse', 'Cormorant',
-    'Kestrel', 'Buzzard', 'Dipper', 'Stoat', 'Osprey', 'Merlin', 'Swallow', 'Dormouse', 'Porpoise', 'Razorbill'];
-  const aliasOf = id => NAMES[id % NAMES.length] + (id >= NAMES.length ? ' ' + (Math.floor(id / NAMES.length) + 1) : '');
-  const MOD = 9000, MUL = 4973, ADD = 2711;
-  const codeOf = id => String(1000 + (((id % MOD) * MUL + ADD) % MOD));
+  const E = window.hpEntries;                       // cp-entries.js
+  if (!E) { const r = document.getElementById(ROOT_ID); if (r) r.textContent = 'The page could not load its files. Please reload the page.'; return; }
+  const { aliasOf, codeOf, decode } = E;
   const CHECKIN_COLS = ['client_id', 'participant', 'ts', 'local_time', 'tz_offset_min', 'prompt', 'at_home', 'room_time', 'tsv', 'preference',
     'acceptability', 'clo', 'garments', 'met', 'activity', 'room', 'air', 'sun', 'heating_on', 'heating_src', 'heating_for', 'stat_temp_c',
     'wall', 'actions', 'notes', 'same_as_last', 'seconds', 'app_version', 'sent', 'device'];
@@ -23,99 +21,11 @@
     'checkins', 'last_checkin', 'reminders', 'devices', 'pin_checks'];
 
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const decode = s => {
-    s = String(s || '').trim();
-    if (!s) return null;
-    try {
-      // "x:" and hex of the JSON (UTF-8), or "b64:" and base64 in entries from before 3 Dec 2026
-      if (/^x:[0-9a-f]*$/i.test(s)) return JSON.parse(new TextDecoder().decode(Uint8Array.from(s.slice(2).match(/../g) || [], h => parseInt(h, 16))));
-      if (s.startsWith('b64:')) { const bin = atob(s.slice(4)); return JSON.parse(new TextDecoder().decode(Uint8Array.from(bin, c => c.charCodeAt(0)))); }
-      return JSON.parse(s);
-    } catch (e) { return { _raw: s }; }
-  };
   const fmtTime = iso => { if (!iso) return ''; const d = new Date(iso); if (isNaN(d)) return esc(iso);
     return d.toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' }); };
   const dayUK = iso => new Date(iso).toLocaleDateString('en-CA', { timeZone: 'Europe/London' });
   const cell = v => Array.isArray(v) ? v.join('; ') : v && typeof v === 'object' ? JSON.stringify(v) : v == null ? '' : String(v);
 
-  /* ---- the entries ----
-   * The private data page (the root's data-src) lists the form's entries with a Formidable View, oldest first, newer
-   * than the entry number in ?after=, in pages of data-limit entries (HPT|entry|kind|participant|device|data|HPE
-   * each); the page number goes in the View's own parameter (data-page, e.g. frm-page-87=2), and the View's page
-   * links say how many pages there are. Before the entries the page says how many entries the form has
-   * (HPTCOUNT n HPTCOUNTEND). This page reads the first page, then the others four at a time (the site takes several
-   * seconds for each), and keeps a copy in this browser (IndexedDB), so the next visit reads only the new entries.
-   * When the form has fewer entries than at the last visit (some were deleted), everything is read again. "Forget
-   * the copy" removes the copy from this browser. An older page had the entries in a table on this page itself
-   * ([formresults]); that is read too. */
-  // one copy per data page (its address), so a test page on the same site keeps its own
-  let DB = 'homepulse-team', COUNT_KEY = 'homepulse-team-count';
-  const STORE = 'entries', AT_ONCE = 4;
-  const idb = () => new Promise((res, rej) => { const o = indexedDB.open(DB, 1); o.onupgradeneeded = () => o.result.createObjectStore(STORE, { keyPath: 'id' }); o.onsuccess = () => res(o.result); o.onerror = () => rej(o.error); });
-  const idbAll = async () => { const db = await idb(); return new Promise((res, rej) => { const q = db.transaction(STORE).objectStore(STORE).getAll(); q.onsuccess = () => res(q.result || []); q.onerror = () => rej(q.error); }); };
-  const idbPut = async rows => { if (!rows.length) return; const db = await idb(); return new Promise((res, rej) => { const tx = db.transaction(STORE, 'readwrite'); rows.forEach(r => tx.objectStore(STORE).put(r)); tx.oncomplete = res; tx.onerror = () => rej(tx.error); }); };
-  const idbClear = async () => { const db = await idb(); return new Promise((res, rej) => { const tx = db.transaction(STORE, 'readwrite'); tx.objectStore(STORE).clear(); tx.oncomplete = res; tx.onerror = () => rej(tx.error); }); };
-  async function readPiece(src, after, param, page) {
-    const r = await fetch(src + (src.includes('?') ? '&' : '?') + 'after=' + after + (param && page > 1 ? '&' + param + '=' + page : '') + '&hp=' + Date.now(), { credentials: 'same-origin', cache: 'no-store' });
-    if (!r.ok) throw new Error('The data page answered ' + r.status);
-    const html = await r.text(), txt = html.replace(/<[^>]*>/g, '');   // the site puts the data (a paragraph field) in <p>
-    if (!/HPTSTART|HPTEND0/.test(txt)) throw new Error('The data page has no entries list. Are you signed in to the site as an administrator?');
-    const c = /HPTCOUNT\s*([\d,]+)\s*HPTCOUNTEND/.exec(txt), rows = [];
-    const re = /HPT\|(\d+)\|([\w-]*)\|(\d*)\|([\w-]*)\|\s*([^|]*?)\s*\|HPE/g;
-    for (let m; (m = re.exec(txt));) rows.push({ id: Number(m[1]), kind: m[2], participant: m[3], device: m[4], data: m[5] });
-    let pages = 1;                                                     // the highest page number in the View's page links
-    if (param) { const pr = new RegExp(param.replace(/[^\w-]/g, '') + '=(\\d+)', 'g'); for (let m; (m = pr.exec(html));) pages = Math.max(pages, Number(m[1])); }
-    return { rows, pages, count: c ? Number(c[1].replace(/,/g, '')) : null };
-  }
-  async function loadEntries(root, note) {
-    const t = document.querySelector('table.form_results');
-    if (t) {
-      const heads = Array.from(t.querySelectorAll('thead th')).map(h => h.textContent.trim().toLowerCase());
-      const at = n => heads.indexOf(n);
-      return Array.from(t.querySelectorAll('tbody tr')).filter(tr => tr.cells.length >= heads.length).map((tr, i) => {
-        const c = tr.cells, get = n => at(n) >= 0 && c[at(n)] ? c[at(n)].textContent.trim() : '';
-        return { n: i, kind: get('kind'), participant: get('participant'), device: get('device'), data: decode(get('data')) || {}, race: get('race') };
-      });
-    }
-    const src = root.dataset.src, limit = Number(root.dataset.limit) || 1000, param = root.dataset.page || '';
-    if (!src) return null;
-    const where = new URL(src, location.href).pathname;
-    DB = 'homepulse-team ' + where; COUNT_KEY = 'homepulse-team-count ' + where;
-    let have = [], last = null;
-    try { have = await idbAll(); } catch (e) { have = []; }
-    try { last = localStorage.getItem(COUNT_KEY) == null ? null : Number(localStorage.getItem(COUNT_KEY)); } catch (e) {}
-    const num = n => n.toLocaleString('en-GB');
-    for (let fresh = false; ; fresh = true) {
-      const byId = new Map(have.map(r => [r.id, r]));
-      const add = async rows => { rows.forEach(r => byId.set(r.id, r)); try { await idbPut(rows); } catch (e) {} };
-      let after = have.reduce((n, r) => Math.max(n, r.id), 0), count = null, deleted = false;
-      const say = () => note(`Reading entries… ${num(byId.size)}${count != null ? ' of ' + num(count) : ''}`);
-      for (;;) {
-        say();
-        const first = await readPiece(src, after, param, 1);
-        if (first.count != null) count = first.count;
-        // the form has fewer entries than at the last visit: some were deleted there, so read everything again (once)
-        if (!fresh && byId.size && count != null && last != null && count < last) { deleted = true; break; }
-        await add(first.rows);
-        let full = first.rows.length >= limit;
-        if (param && first.pages > 1) {
-          const queue = [], sizes = new Map();
-          for (let p = 2; p <= first.pages; p++) queue.push(p);
-          say();
-          await Promise.all(Array.from({ length: Math.min(AT_ONCE, queue.length) }, async () => {
-            while (queue.length) { const p = queue.shift(), x = await readPiece(src, after, param, p); sizes.set(p, x.rows.length); await add(x.rows); say(); }
-          }));
-          full = (sizes.get(first.pages) || 0) >= limit;
-        }
-        // a full last page: more may have come in while reading (or the page links stopped short), so read on from there
-        if (!full) break;
-        after = Math.max(...byId.keys());
-      }
-      if (deleted) { try { await idbClear(); } catch (e) {} have = []; continue; }
-      if (count != null) try { localStorage.setItem(COUNT_KEY, String(count)); } catch (e) {}
-      return Array.from(byId.values()).sort((a, b) => a.id - b.id).map((r, i) => ({ n: i, id: r.id, kind: r.kind, participant: r.participant, device: r.device, data: decode(r.data) || {}, race: '' }));
-    }
-  }
   function build(entries) {
     const P = new Map(), joins = new Map(), checkins = new Map(), contacts = [];
     const person = code => { if (!P.has(code)) P.set(code, { code, alias: '', joined: '', profile: {}, home: {}, checkins: [], devices: new Set(), signins: [], pin: null, cal: null }); return P.get(code); };
@@ -207,7 +117,8 @@
   #hp-team .kv span{color:var(--muted);min-width:120px}
   #hp-team .warn{color:var(--warn);font-weight:600}
   #hp-team .note{color:var(--muted);font-size:.85rem;margin:6px 0 0}
-  #hp-team .pill{display:inline-block;padding:1px 8px;border-radius:99px;background:var(--soft);font-size:.8rem}`;
+  #hp-team .pill{display:inline-block;padding:1px 8px;border-radius:99px;background:var(--soft);font-size:.8rem}
+  #hp-team a{color:var(--accent);font-weight:600}`;
 
   function render(root, D, state) {
     const today = dayUK(new Date().toISOString());
@@ -221,6 +132,7 @@
     root.innerHTML = `<div class="wrap">
       <h1>HomePulse research team page</h1>
       <p class="sub">Test version on the University site. Only the site's administrators can open this page (signed in at sites.swansea.ac.uk). ${D.entries} form entr${D.entries === 1 ? 'y' : 'ies'} read.
+        ${state.dash ? `<a href="${esc(state.dash)}">Open the research dashboard</a> (charts, the Bay Race points, home profiles, Excel).` : ''}
         ${state.cached ? ' A copy is kept in this browser so the next visit reads only new entries. <button data-a="forget">Forget the copy</button>' : ''}</p>
       <div class="stats">
         <div class="stat"><b>${D.people.length}</b><span>participants</span></div>
@@ -265,12 +177,12 @@
     const app = document.createElement('div'); root.appendChild(app);
     const note = m => { app.innerHTML = '<div class="wrap"><h1>HomePulse research team page</h1><p>' + esc(m) + '</p></div>'; };
     note('Reading entries…');
-    loadEntries(root, note).then(entries => {
+    E.load(root, note).then(entries => {
       if (!entries) { note('The form entries are not on this page. Please sign in to the site as an administrator.'); return; }
       show(entries, !document.querySelector('table.form_results'));
     }, e => note('The entries could not be read: ' + (e && e.message || e) + ' Please reload the page.'));
     function show(entries, cached) {
-    const D = build(entries), state = { q: '', sel: null, more: false, pin: null, cached };
+    const D = build(entries), state = { q: '', sel: null, more: false, pin: null, cached, dash: root.dataset.dash || '' };
     const redraw = () => { const f = document.activeElement && document.activeElement.id === 'hpq'; render(app, D, state); if (f) { const i = document.getElementById('hpq'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); } };
     app.addEventListener('click', e => {
       const b = e.target.closest('[data-a]'), r = e.target.closest('tr[data-code]');
@@ -281,7 +193,7 @@
         if (a === 'clear') { state.sel = null; redraw(); }
         if (a === 'more') { state.more = true; redraw(); }
         if (a === 'pin') { state.pin = state.pin === state.sel ? null : state.sel; redraw(); }
-        if (a === 'forget') { try { localStorage.removeItem(COUNT_KEY); } catch (e) {} idbClear().then(() => note('The copy in this browser is removed. Reload the page to read the entries again.'), () => note('The copy could not be removed.')); }
+        if (a === 'forget') { E.forget().then(() => note('The copy in this browser is removed. Reload the page to read the entries again.'), () => note('The copy could not be removed.')); }
         return;
       }
       if (r) { state.sel = state.sel === r.dataset.code ? null : r.dataset.code; state.more = false; state.pin = null; redraw(); }

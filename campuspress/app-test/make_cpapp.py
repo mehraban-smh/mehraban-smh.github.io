@@ -1,4 +1,5 @@
-"""The HomePulse check-in app, the race board and the research team page as CampusPress page contents.
+"""The HomePulse check-in app, the race board, the research team page and the research dashboard as CampusPress page
+contents.
 usage: python make_cpapp.py <switch folder> <site base url> <out folder> [--form=3] [--fields=10,11,12,13,14,16,19]
                             [--views=team:87,race:88,remind:89+90+118] [--team-limit=1000]
                             [--remkey=<file with the reminder public key>] [--remind-page=<the Android reminders page>]
@@ -14,7 +15,8 @@ usage: python make_cpapp.py <switch folder> <site base url> <out folder> [--form
                     README.md); the locked records only, for the reminder sender
   app-test-mine/    two Formidable Views of the form: a participant's own entries for the right lock (?k=), newer than
                     ?after=, and whether a participant (?who=) has locked entries at all; the app reads them from there
-  app-test-team/    private: the team page (out/team-page.html)
+  app-test-team/    private: the team page (out/team-page.html), with a link to the dashboard
+  app-test-dashboard/  private: the study's research dashboard (out/dashboard-page.html), reading the same data page
   app-test-team-data/  private: the team View (out/team-data-page.html): the entries newer than ?after=, in pages of
                     --team-limit (the View's own page size; the page in frm-page-<View>=), and how many entries the
                     form has
@@ -23,7 +25,11 @@ The app's own files (switch/checkin, config.js, switch-api.js) are used as they 
 calls, and cp-app.js (put into app.js just before the app starts) adapts the reminders (Declarative Web Push on
 iPhone, the reminders page on Android). Styles and scripts go into the page gzipped and base64-encoded: WordPress
 changes characters such as "&" in a page's scripts, and the app is too big to go in as it is. A short loader unpacks
-them and adds them to the page in the order index.html loads them, as ordinary scripts."""
+them and adds them to the page in the order index.html loads them, as ordinary scripts.
+
+The research dashboard is the study's own (switch/dashboard: index.html's body, dashboard.css and dashboard.js, used as
+they are). cp-dash.js, put in after switch-api.js, gives it its data from the form's entries instead of the database;
+cp-entries.js reads the entries for it and for the team page, and keeps one copy of them in the browser for both."""
 import sys, re, io, os, json, gzip, base64
 
 SRC, BASE, OUT = sys.argv[1:4]
@@ -41,6 +47,8 @@ REMKEY = rd(opts.get('remkey', os.path.join(HERE, 'remkey.pub'))).strip()
 assert re.fullmatch(r'[A-Za-z0-9_-]{87}', REMKEY), 'the reminder public key (65 bytes, base64url)'
 REMIND_PAGE = opts.get('remind-page', 'https://mehraban.uk/switch/remind/')
 ICON_URL = opts.get('icon', 'https://sites.swansea.ac.uk/homepulse/files/2026/12/homepulse-icon-192.jpg')
+# the private pages, from each other (the data page is read by the team page and the dashboard)
+TEAM_PAGE, DASH_PAGE, TEAM_DATA = '../app-test-team/', '../app-test-dashboard/', '../app-test-team-data/'
 
 # ---- the configuration: the study's, with CampusPress in place of the database (the push key stays) ----
 conf = rd(os.path.join(SRC, 'config.js'))
@@ -187,7 +195,8 @@ io.open(os.path.join(OUT, 'app-page.html'), 'w', encoding='utf-8', newline='\n')
 
 team = '\n'.join([
     '<!-- wp:html -->',
-    '<div id="hp-team" data-src="../app-test-team-data/" data-page="frm-page-%d" data-limit="%d"></div>' % (VIEWS['team'][0], TEAM_LIMIT),
+    '<div id="hp-team" data-src="%s" data-page="frm-page-%d" data-limit="%d" data-dash="%s"></div>' % (TEAM_DATA, VIEWS['team'][0], TEAM_LIMIT, DASH_PAGE),
+    packed(rd(os.path.join(HERE, 'cp-entries.js'))),
     packed(rd(os.path.join(HERE, 'team.js'))),
     '<!-- /wp:html -->',
 ]) + '\n'
@@ -207,10 +216,94 @@ race = '\n'.join([
 ]) + '\n'
 io.open(os.path.join(OUT, 'race-page.html'), 'w', encoding='utf-8', newline='\n').write(race)
 
-for name in ('app-page.html', 'team-page.html', 'race-page.html', 'team-data-page.html', 'remind-page.html'):
+# ---- the research dashboard: the study's own (switch/dashboard), on a private page, with its data from the form's
+# entries: cp-entries.js reads them from the team data page and cp-dash.js gives them to the dashboard as
+# window.SWITCH; the dashboard's files are used as they are ----
+dhtml = rd(os.path.join(SRC, 'dashboard', 'index.html'))
+dhead = dhtml[dhtml.index('<head>'):dhtml.index('</head>')]
+dbody = dhtml[dhtml.index('<body>') + 6:dhtml.index('</body>')]
+dcss_files = re.findall(r'<link rel="stylesheet" href="([\w.-]+\.css)\?v=\d+">', dhead)
+assert dcss_files == ['dashboard.css'], dcss_files
+djs_files = re.findall(r'<script src="([\w./-]+\.js)\?v=\d+"(?: defer)?></script>', dhead + dbody)
+assert djs_files == ['../config.js', '../switch-api.js', 'dashboard.js'], djs_files
+dfonts = re.findall(r'<link href="(https://fonts\.googleapis\.com/[^"]+)" rel="stylesheet">', dhead)
+assert len(dfonts) == 1, dfonts
+# SheetJS, only for "Download Excel", from cdnjs and pinned with its SRI hash, as index.html loads it
+xlsx = re.findall(r'<script src="(https://cdnjs\.cloudflare\.com/ajax/libs/xlsx/[\d.]+/xlsx\.full\.min\.js)" integrity="(sha512-[A-Za-z0-9+/]+=*)"', dhead)
+assert len(xlsx) == 1, xlsx
+dstage = re.sub(r'<!--.*?-->', '', dbody, flags=re.S)
+dstage = '\n'.join(l for l in dstage.split('\n') if l.strip())
+assert '<script' not in dstage and all('id="%s"' % i in dstage for i in ('app', 'who', 'appName', 'tip', 'toast', 'toastTitle', 'toastSub')), 'the dashboard page body'
+# the bar's link to the website's home page becomes the way back to the team page
+dstage, n = re.subn(r'<a href="https://mehraban\.uk/">.*?</a>', '<a href="%s">&larr; <b>Team page</b> <span class="dim">&middot; participants, PINs, CSV</span></a>' % TEAM_PAGE, dstage, flags=re.S)
+assert n == 1, 'the link in the dashboard bar'
+
+dparts = []
+for f in dcss_files:
+    css = rd(os.path.join(SRC, 'dashboard', f))
+    assert 'url(' not in css, f + ' has a url()'
+    dparts.append({'t': 'css', 'c': css})
+for f in djs_files:
+    if f == '../config.js': code = conf
+    elif f.startswith('../'): code = rd(os.path.join(SRC, f[3:]))
+    else: code = rd(os.path.join(SRC, 'dashboard', f))
+    dparts.append({'t': 'js', 'n': f, 'c': code})
+    if f == '../switch-api.js':
+        dparts.append({'t': 'js', 'n': 'cp-entries.js', 'c': rd(os.path.join(HERE, 'cp-entries.js'))})
+        dparts.append({'t': 'js', 'n': 'cp-dash.js', 'c': rd(os.path.join(HERE, 'cp-dash.js'))})
+dbundle = json.dumps(dparts, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
+dz = base64.b64encode(gzip.compress(dbundle, 9, mtime=0)).decode('ascii')
+
+dash_loader = r"""(function () {
+  var me = document.currentScript, root = document.getElementById('hp-dash');
+  if (!root) return;
+  if (root.parentNode !== document.body) document.body.insertBefore(root, document.body.firstChild);
+  Array.prototype.forEach.call(document.querySelectorAll('link[rel="stylesheet"], style'), function (s) {
+    if (!root.contains(s) && !/admin-bar|dashicons/.test((s.id || '') + ' ' + (s.href || ''))) s.disabled = true;
+  });
+  document.body.className = Array.prototype.filter.call(document.body.classList, function (c) { return /^(admin-bar|logged-in|customize-support)$/.test(c); }).join(' ');
+  /* what the dashboard's index.html loads from elsewhere: its fonts, and SheetJS for "Download Excel" (pinned with
+     its SRI hash; the dashboard works without it) */
+  function tag(n, a, parent) { var e = document.createElement(n); for (var k in a) e.setAttribute(k, a[k]); parent.appendChild(e); return e; }
+  tag('link', { rel: 'stylesheet', href: 'FONTS_URL' }, root);
+  tag('script', { src: 'XLSX_URL', integrity: 'XLSX_SRI', crossorigin: 'anonymous', referrerpolicy: 'no-referrer', async: '' }, document.head);
+  var app = document.getElementById('app');
+  function fail() { if (app) app.innerHTML = '<div class="empty">This page needs a newer browser. Please open it in an up-to-date Chrome, Edge, Firefox or Safari.</div>'; }
+  if (!window.DecompressionStream || !window.TextDecoder) return fail();
+  var bin = atob(me.getAttribute('data-z')), bytes = new Uint8Array(bin.length);
+  for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).text().then(function (txt) {
+    JSON.parse(txt).forEach(function (p) {
+      var el = document.createElement(p.t === 'css' ? 'style' : 'script');
+      el.textContent = p.c;
+      (p.t === 'css' ? root : document.body).appendChild(el);
+    });
+  }).catch(function (e) { fail(); if (window.console) console.error(e); });
+})();"""
+for k, v in [('FONTS_URL', dfonts[0]), ('XLSX_URL', xlsx[0][0]), ('XLSX_SRI', xlsx[0][1])]:
+    assert dash_loader.count(k) == 1 and "'" not in v, k
+    dash_loader = dash_loader.replace(k, v)
+
+dash_theme = """<style>
+  body > #page, body > #modal-slide-in-menu, body > #modal-search { display: none !important; }
+  body { margin: 0 !important; padding: 0 !important; }
+  #hp-dash { display: contents; }
+</style>"""
+dash = '\n'.join([
+    '<!-- wp:html -->',
+    '<div id="hp-dash" data-src="%s" data-page="frm-page-%d" data-limit="%d">' % (TEAM_DATA, VIEWS['team'][0], TEAM_LIMIT),
+    dash_theme,
+    dstage,
+    packed(dash_loader, ' data-z="%s"' % dz),
+    '</div>',
+    '<!-- /wp:html -->',
+]) + '\n'
+io.open(os.path.join(OUT, 'dashboard-page.html'), 'w', encoding='utf-8', newline='\n').write(dash)
+
+for name in ('app-page.html', 'team-page.html', 'race-page.html', 'team-data-page.html', 'remind-page.html', 'dashboard-page.html'):
     t = io.open(os.path.join(OUT, name), encoding='utf-8').read()
     # what WordPress's filters could change outside the packed parts: no "&" (other than the fonts link) and no "--"
     outside = re.sub(r'data-[bz]="[^"]*"', '', t).replace(fonts[0], '')
     assert '&' not in re.sub(r'&(\w+|#\d+);', '', outside), name + ': a bare & outside the packed parts'
-print('app page %d characters (bundle %d bytes, gzipped %d); team page %d characters' % (
-    len(page), len(bundle), len(z) * 3 // 4, len(team)))
+print('app page %d characters (bundle %d bytes, gzipped %d); team page %d characters; dashboard page %d characters (bundle %d bytes, gzipped %d)' % (
+    len(page), len(bundle), len(z) * 3 // 4, len(team), len(dash), len(dbundle), len(dz) * 3 // 4))
