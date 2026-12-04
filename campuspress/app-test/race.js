@@ -1,7 +1,8 @@
-/* HomePulse on the University's CampusPress site: the Bay Race board (a public page). The site lists the race column of
- * the HomePulse form on this page, one runner's figures per check-in: the anonymous runner name, its colour and its
- * points this week and this month. Nothing else of the form is on this page. The app reads the same list; this script
- * shows it as standings. */
+/* HomePulse on the University's CampusPress site: the Bay Race board (a public page). The site lists on this page each
+ * runner's newest figures from the race column of the HomePulse form (a Formidable View, between HPRSTART and HPREND):
+ * the anonymous runner name, its colour and its points this week and this month. Nothing else of the form is on this
+ * page. The app reads the same list; this script shows it as standings. (An older page listed the figures of every
+ * check-in in a table; that is read too.) */
 (function () {
   const ROOT_ID = 'hp-race';
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -13,10 +14,11 @@
     const mon = new Date(d.getTime() - dow * 86400000).toISOString().slice(0, 10);
     return { week: mon, month: today.slice(0, 8) + '01' };
   }
-  // every runner's figures (one set with each check-in, and one on 0 points from joining)
+  // every runner's newest figures (from a check-in, or on 0 points from joining)
   function runners() {
     const t = document.querySelector('table.form_results'), all = [];
-    (t ? t.textContent : '').replace(/\{"a":"[^"{}]*"[^{}]*\}/g, s => {
+    const txt = document.body.textContent, i = txt.indexOf('HPRSTART'), j = txt.indexOf('HPREND', i + 1);
+    (i >= 0 && j > i ? txt.slice(i, j) : t ? t.textContent : '').replace(/\{"a":"[^"{}]*"[^{}]*\}/g, s => {
       try { const x = JSON.parse(s); if (x && x.a) all.push(x); } catch (e) {}
       return s;
     });

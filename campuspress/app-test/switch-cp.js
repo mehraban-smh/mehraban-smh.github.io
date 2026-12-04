@@ -21,8 +21,13 @@
  *   their other devices come in on every pull (readMine). The anonymous race board (cp.race) is read as well:
  *   runner names and points, nothing else.
  *
- *   The participant ID is made from the number of the joining entry (codeOf): numbers never repeat, so neither do
- *   IDs (for the first 9000 entries of the form). The runner name comes from the same number (aliasOf). */
+ *   The participant ID is made from the number of the joining entry (codeOf). Entry numbers never repeat, but IDs
+ *   repeat every 9000 entries, so from entry 9000 on a new ID is first checked against the IDs in use (idTaken), and
+ *   the app joins again with a new entry if it is taken. The runner name comes from the joining order: the form's
+ *   answer to a joining entry counts the joining entries before it (HPR...HPRE), so names stay short ("Otter",
+ *   then "Otter 2" after the first 40) however many check-ins there are. The name and the PIN go into the "pin"
+ *   entry, so the research team can tell a participant their PIN, and signing in on another phone brings the name
+ *   back. */
 (function () {
   const S = window.SWITCH, cfg = S && S.cfg, CP0 = cfg && cfg.cp;
   if (!CP0) return;
@@ -43,10 +48,11 @@
     pin: 'switch_cp_pin', device: 'switch_cp_device', join: 'switch_cp_join', tries: 'switch_cp_tries',
     dt: 'switch_cp_rem_token', remLast: 'switch_cp_rem_last', pushBack: 'switch_cp_push_back',
     rc: 'switch_cp_rc', refused: 'switch_cp_refused', lastErr: 'switch_cp_last_error',
-    copied: 'switch_cp_copied', hoursBack: 'switch_cp_hours_back', profAt: 'switch_cp_prof_at' };
+    copied: 'switch_cp_copied', hoursBack: 'switch_cp_hours_back', profAt: 'switch_cp_prof_at', mineMax: 'switch_cp_mine_max' };
   const STORE_KEY = 'switch_comfort_proto_v1';      // the app's own check-ins on this phone
 
-  /* ---- participant ID and runner name from the joining entry's number ---- */
+  /* ---- participant ID from the joining entry's number; runner name from the joining order (or, for participants
+   * who joined before 4 Dec 2026, from the joining entry's number) ---- */
   const MOD = 9000, MUL = 4973, ADD = 2711;
   const INV = (() => { let [a, b, x0, x1] = [MUL, MOD, 1, 0]; while (b) { const q = Math.floor(a / b); [a, b] = [b, a - q * b]; [x0, x1] = [x1, x0 - q * x1]; } return ((x0 % MOD) + MOD) % MOD; })();
   const codeOf = id => String(1000 + (((id % MOD) * MUL + ADD) % MOD));
@@ -181,8 +187,9 @@
     let r;
     try { r = await fetch(CP.store, { method: 'POST', body: fd, credentials: 'same-origin' }); } catch (e) { noteErr('post', 0, 'No connection to the University site'); throw offline(); }
     const html = await r.text();
-    const m = /HPOK\s*(\d+)\s*HPEND/.exec(html);
-    if (m) { LS.del(K.refused); LS.del(K.lastErr); return { ok: true, id: Number(m[1]) }; }
+    const m = /HPOK\s*(\d+)\s*HPEND/.exec(html), rk = /HPR\s*(j*)\s*HPRE/.exec(html);
+    // rank: how many joining entries came before this one (only in the answer to a joining entry)
+    if (m) { LS.del(K.refused); LS.del(K.lastErr); return { ok: true, id: Number(m[1]), rank: rk ? rk[1].length : null }; }
     const doc = new DOMParser().parseFromString(html, 'text/html');
     const err = Array.from(doc.querySelectorAll('.frm_error_style, .frm_error')).map(e => e.textContent.trim()).filter(Boolean).join(' ')
       .replace(/^There was a problem with your submission\.\s*Errors are marked below\.\s*/i, '');
@@ -207,11 +214,12 @@
   const lockOf = h => sha256('homepulse-lock|' + h);
   const unb64 = s => new TextDecoder().decode(Uint8Array.from(atob(s), c => c.charCodeAt(0)));
   const undata = (b64, hex) => JSON.parse(hex ? unhex(hex) : unb64(b64));     // "b64:..." (older entries) or "x:..."
-  async function readMine(code, h) {
+  /* after: only the entries after that entry number (the ones this phone has not read yet); 0 for all of them */
+  async function readMine(code, h, after) {
     if (!CP.mine) return null;
     const k = await lockOf(h);
     let r;
-    try { r = await fetch(CP.mine + (CP.mine.includes('?') ? '&' : '?') + 'who=' + encodeURIComponent(code) + '&k=' + k + '&hp=' + Date.now(), { credentials: 'same-origin', cache: 'no-store' }); }
+    try { r = await fetch(CP.mine + (CP.mine.includes('?') ? '&' : '?') + 'who=' + encodeURIComponent(code) + '&k=' + k + '&after=' + (Number(after) || 0) + '&hp=' + Date.now(), { credentials: 'same-origin', cache: 'no-store' }); }
     catch (e) { throw offline(); }
     if (!r.ok) throw Object.assign(new Error('The study site did not answer (' + r.status + ')'), { status: r.status });
     const doc = new DOMParser().parseFromString(await r.text(), 'text/html');
@@ -222,15 +230,30 @@
     entries.sort((a, b) => a.id - b.id);
     return { entries, any: /HPX/.test(txt) };
   }
+  /* whether a participant ID already has entries (a new ID from entry 9000 on can repeat an earlier one); when the
+   * site cannot be read, the ID is taken as free, as before */
+  async function idTaken(code) {
+    if (!CP.mine) return false;
+    try {
+      const r = await fetch(CP.mine + (CP.mine.includes('?') ? '&' : '?') + 'who=' + encodeURIComponent(code) + '&hp=' + Date.now(), { credentials: 'same-origin', cache: 'no-store' });
+      return r.ok && /HPX/.test(await r.text());
+    } catch (e) { return false; }
+  }
+  const newestId = entries => entries.reduce((n, e) => Math.max(n, e.id || 0), 0);
   /* what the entries hold, oldest first: the answers (the newest full copy, then any changes after it), the check-ins
    * (as the database would give them) and the newest home hours */
   const hasAnswers = p => !!(p && (p.gender || (p.home && typeof p.home === 'object' && Object.keys(p.home).length)));
   const copyOf = p => { const c = Object.assign({}, p); ['code', 'entry', 'approved', 'name', 'race_hidden', 'alias', 'alias_colour'].forEach(k => { delete c[k]; }); return c; };
   function fromMine(code, entries) {
-    let prof = null, hours = null, profAt = '';
+    let prof = null, hours = null, profAt = '', alias = null, colour = null, joinEntry = null;
     const rows = new Map();
     entries.forEach(({ kind, data: d }) => {
       if (!d || typeof d !== 'object') return;
+      if (kind === 'pin') {              // the runner name (from 4 Dec 2026) and the joining entry's number
+        if (typeof d.alias === 'string' && d.alias) alias = d.alias;
+        if (d.colour != null && !isNaN(d.colour)) colour = Number(d.colour);
+        if (d.join_entry != null && !isNaN(d.join_entry)) joinEntry = Number(d.join_entry);
+      }
       if (kind === 'join') {             // the answers as given when joining (an entry locked afterwards by the research team)
         prof = { home: d.home || null, lang: d.lang || null, joined: d.sent || null };
         ['gender', 'age_band', 'height_band', 'weight_band', 'sensitivity', 'email'].forEach(k => { if (d[k] !== undefined) prof[k] = d[k]; });
@@ -245,20 +268,26 @@
       }
       if (kind === 'reminder' && d.hours && typeof d.hours === 'object') hours = d.hours;
     });
-    return { prof, rows: Array.from(rows.values()), hours, profAt };
+    return { prof, rows: Array.from(rows.values()), hours, profAt, alias, colour, joinEntry };
   }
   /* The other devices' check-ins, and the answers (with the language) when another device changed them after this one
    * last did, at most once a minute; the three reads of a pull wait for the same one. A failure leaves what the phone
-   * has. K.profAt: when this phone's answers were last changed (here, or taken from the site). */
+   * has. K.profAt: when this phone's answers were last changed (here, or taken from the site). Only the entries after
+   * the newest one this phone has read are asked for (K.mineMax), so a participant with hundreds of check-ins does
+   * not fetch them all again each time; every entry with answers carries the full copy, so the newest one is enough. */
   let mineAt = 0, mineRun = null;
+  const mineMaxFor = code => { const m = LS.json(K.mineMax); return m && m.code === code ? Number(m.id) || 0 : 0; };
   function syncMine(code) {
     const pr = LS.json(K.pin);
     if (!pr || pr.code !== code || !CP.mine) return Promise.resolve();
     if (mineRun) return mineRun;
     if (Date.now() - mineAt < 60000) return Promise.resolve();
     mineAt = Date.now();
-    mineRun = readMine(code, pr.h).then(mine => {
+    mineRun = readMine(code, pr.h, mineMaxFor(code)).then(mine => {
       if (!mine || !mine.entries.length) return;
+      const pr2 = LS.json(K.pin);
+      if (!pr2 || pr2.code !== code) return;                 // signed out or signed in as someone else meanwhile
+      LS.put(K.mineMax, { code, id: Math.max(mineMaxFor(code), newestId(mine.entries)) });
       const back = fromMine(code, mine.entries), all = LS.json(K.rows) || {};
       const have = new Map((all[code] || []).map(r => [r.client_id, r]));
       back.rows.forEach(r => { if (!have.has(r.client_id)) have.set(r.client_id, r); });
@@ -330,18 +359,20 @@
   const quietFlush = () => { flushOutbox().catch(() => {}); };
 
   /* ---- the race board: every runner's figures, from the public race page ----
-   * Each check-in carries its runner's figures for that week and month. The board for a period takes, for each
-   * runner, the newest figures of that period (raceFor), so last week's final standings still come from last week's
-   * newest check-in once the runner has checked in this week. */
+   * Each check-in carries its runner's figures for that week and month. The race page lists each runner's newest
+   * figures (a Formidable View: one per participant, between HPRSTART and HPREND); an older page listed the figures
+   * of every check-in in a table. The board for a period takes, for each runner, the newest figures of that period
+   * (raceFor); a runner whose newest figures are from an earlier week or month is on 0 points for this one. */
   let board = null, boardAt = 0;
   async function raceBoard() {
     if (board && Date.now() - boardAt < 60000) return board;
     const r = await fetch(CP.race + (CP.race.includes('?') ? '&' : '?') + 'hp=' + Date.now(), { credentials: 'same-origin', cache: 'no-store' });
     if (!r.ok) throw new Error('race ' + r.status);
     const doc = new DOMParser().parseFromString(await r.text(), 'text/html');
-    const t = doc.querySelector('table.form_results');
+    const t = doc.querySelector('table.form_results'), txt = (doc.body && doc.body.textContent) || '';
+    const i = txt.indexOf('HPRSTART'), j = txt.indexOf('HPREND', i + 1);
     const all = [];
-    (t ? t.textContent : '').replace(/\{"a":"[^"{}]*"[^{}]*\}/g, s => {
+    (i >= 0 && j > i ? txt.slice(i, j) : t ? t.textContent : '').replace(/\{"a":"[^"{}]*"[^{}]*\}/g, s => {
       try { const x = JSON.parse(s); if (x && x.a) all.push(x); } catch (e) {}
       return s;
     });
@@ -408,20 +439,28 @@
       const data = { gender: fields.gender || null, age_band: fields.age_band || null, height_band: fields.height_band || null,
         weight_band: fields.weight_band || null, sensitivity: fields.sensitivity || null, email: fields.email ? String(fields.email).trim().toLowerCase() : null,
         home: fields.home || null, lang: fields.lang === 'cy' ? 'cy' : 'en', join: fields.join || null, tz };
-      const r = await send('join', '', data, null);
-      if (!r.ok) throw new Error(r.text || 'Could not join');
+      // from entry 9000 on, an ID can repeat an earlier one: then join again (the unused joining entry stays, unclaimed)
+      let r;
+      for (let n = 0; ; n++) {
+        r = await send('join', '', data, null);
+        if (!r.ok) throw new Error(r.text || 'Could not join');
+        if (r.id < MOD || n >= 4 || !(await idTaken(codeOf(r.id)))) break;
+      }
       const code = codeOf(r.id), key = 'k' + rnd(16);
+      const alias = r.rank != null ? aliasOf(r.rank) : aliasOf(r.id), colour = r.rank != null ? colourOf(r.rank) : colourOf(r.id);
       LS.put(K.profile, { code, entry: r.id, approved: true, gender: data.gender, age_band: data.age_band, height_band: data.height_band,
-        weight_band: data.weight_band, sensitivity: data.sensitivity, email: data.email, home: data.home, alias: aliasOf(r.id),
-        alias_colour: colourOf(r.id), lang: data.lang, joined: now() });
+        weight_band: data.weight_band, sensitivity: data.sensitivity, email: data.email, home: data.home, alias,
+        alias_colour: colour, lang: data.lang, joined: now() });
       const chk = await pinCheck(code, fields.pin);
       LS.put(K.pin, { code, h: chk });
       LS.set(K.profAt, now());
       LS.put(K.join, { join: data.join, code, key });
-      // ties the joining entry to the ID, with a copy of the answers to bring back when signing in on another phone
-      queueOut('pin', code, { pin_check: chk, join_entry: r.id, join: data.join, full: copyOf(LS.json(K.profile)) }, raceSnap(code));
+      /* ties the joining entry to the ID, with a copy of the answers to bring back when signing in on another phone, the
+       * runner name, and the PIN itself: only the research team can read the entries, and they can tell a participant
+       * who has forgotten it */
+      queueOut('pin', code, { pin_check: chk, pin: fields.pin, alias, colour, join_entry: r.id, join: data.join, full: copyOf(LS.json(K.profile)) }, raceSnap(code));
       LS.set(K.copied, code);
-      return signedRow(code, { is_new: true, home: data.home, pin_set: true, lang: data.lang, alias: aliasOf(r.id), device_key: key });
+      return signedRow(code, { is_new: true, home: data.home, pin_set: true, lang: data.lang, alias, device_key: key });
     },
 
     async signIn(code, pin) {
@@ -442,14 +481,18 @@
        * No locked entries at all: no such participant (a mistyped ID), as the database said before. When the site
        * cannot be read, nothing is taken on trust: the participant is asked to try again. */
       let mine;
-      try { mine = await readMine(code, chk); }
+      try { mine = await readMine(code, chk, 0); }
       catch (e) { if (e.offline) throw e; throw new Error('The study site could not be checked just now. Please try again in a moment.'); }
       if (mine && !mine.entries.length) return mine.any ? wrongPin(code) : { status: 'not_found' };
       LS.del(K.tries);
-      const id = entryOf(code), back = mine ? fromMine(code, mine.entries) : { prof: null, rows: [], hours: null };
-      const prof = Object.assign({ home: null, lang: null }, back.prof || {}, { code, entry: id, approved: true, alias: aliasOf(id), alias_colour: colourOf(id) });
+      const back = mine ? fromMine(code, mine.entries) : { prof: null, rows: [], hours: null, alias: null, colour: null, joinEntry: null };
+      // the runner name kept in the "pin" entry; for those who joined before it was kept there, the one made from the joining entry
+      const id = back.joinEntry != null ? back.joinEntry : entryOf(code);
+      const prof = Object.assign({ home: null, lang: null }, back.prof || {}, { code, entry: id, approved: true,
+        alias: back.alias || aliasOf(id), alias_colour: back.alias ? (back.colour != null ? back.colour : 0) : colourOf(id) });
       LS.put(K.profile, prof);
       LS.put(K.pin, { code, h: chk });
+      if (mine) LS.put(K.mineMax, { code, id: newestId(mine.entries) });
       if (back.prof) LS.set(K.copied, code);
       if (back.profAt) LS.set(K.profAt, back.profAt); else LS.del(K.profAt);
       const all = LS.json(K.rows) || {}; all[code] = back.rows; LS.put(K.rows, all);
@@ -500,7 +543,7 @@
       try { await flushOutbox(); } catch (e) {}
       const pr1 = LS.json(K.pin);
       if (pr1 && pr1.code !== code0) return;                    // someone signed in again while that was sent
-      [K.profile, K.pin, K.rows, K.copied, K.profAt, K.hoursBack, K.join, K.lastErr, K.refused].forEach(k => LS.del(k));
+      [K.profile, K.pin, K.rows, K.copied, K.profAt, K.hoursBack, K.join, K.lastErr, K.refused, K.mineMax].forEach(k => LS.del(k));
       board = null; mineAt = 0;
     },
     async approval(code) { return /^\d{4}$/.test(String(code || '')) ? { approved: true } : null; },

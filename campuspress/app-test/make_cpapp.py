@@ -1,15 +1,21 @@
 """The HomePulse check-in app, the race board and the research team page as CampusPress page contents.
 usage: python make_cpapp.py <switch folder> <site base url> <out folder> [--form=3] [--fields=10,11,12,13,14,16,19]
+                            [--views=team:87,race:88,remind:89+90] [--team-limit=2000]
                             [--remkey=<file with the reminder public key>] [--remind-page=<the Android reminders page>]
 
 <site base url> is the CampusPress site, e.g. https://homepulse.swansea.ac.uk/ ; the pages it expects next to the app:
   app-test/         the app (out/app-page.html)
-  app-test-store/   the HomePulse form, [formidable id=3]: the app posts its entries there
-  app-test-race/    [formresults id=3 fields="14"] and the race board (out/race-page.html): anonymous runners only
-  app-test-remind/  [formresults id=3 fields="16"]: the locked reminder records, for the reminder sender
-  app-test-mine/    two Formidable Views of the form: a participant's own entries for the right lock (?k=), and
-                    whether a participant (?who=) has locked entries at all; the app reads them back from there
-  app-test-team/    private: [formresults id=3] and the team page (out/team-page.html)
+  app-test-store/   the HomePulse form, [formidable id=3]: the app posts its entries there. The form's success
+                    message: HPOK [id] HPEND, and for a joining entry the "joining order" View (HPR, a j for every
+                    earlier joining entry, HPRE), from which the app names the runner
+  app-test-race/    the race View (each runner's newest race figures) and the race board (out/race-page.html)
+  app-test-remind/  two Views (out/remind-page.html): the reminder records, and each phone's newest check-in record;
+                    the locked records only, for the reminder sender
+  app-test-mine/    two Formidable Views of the form: a participant's own entries for the right lock (?k=), newer than
+                    ?after=, and whether a participant (?who=) has locked entries at all; the app reads them from there
+  app-test-team/    private: the team page (out/team-page.html)
+  app-test-team-data/  private: the team View (out/team-data-page.html): the entries in pieces of --team-limit
+                    (the View's own limit), newer than ?after=, and how many entries the form has
 
 The app's own files (switch/checkin, config.js, switch-api.js) are used as they are. switch-cp.js replaces the database
 calls, and cp-app.js (put into app.js just before the app starts) adapts the reminders (Declarative Web Push on
@@ -22,6 +28,9 @@ SRC, BASE, OUT = sys.argv[1:4]
 opts = dict(a[2:].split('=', 1) for a in sys.argv[4:] if a.startswith('--') and '=' in a)
 FORM = int(opts.get('form', '3'))
 FIELDS = dict(zip(['kind', 'participant', 'device', 'data', 'race', 'reminder', 'lock'], [int(x) for x in opts.get('fields', '10,11,12,13,14,16,19').split(',')]))
+VIEWS = {k: [int(x) for x in v.split('+')] for k, v in (a.split(':') for a in opts.get('views', 'team:87,race:88,remind:89+90').split(','))}
+TEAM_LIMIT = int(opts.get('team-limit', '2000'))
+views = lambda name: ''.join('[display-frm-data id=%d]' % v for v in VIEWS[name])
 HERE = os.path.dirname(os.path.abspath(__file__))
 BASE = BASE.rstrip('/') + '/'
 rd = lambda p: io.open(p, encoding='utf-8').read().replace('\r\n', '\n')
@@ -69,6 +78,32 @@ def ios184(code, n):
     return out
 app = ios184(app, 2)
 
+# The PIN is kept with the joining details here, so the research team tells a participant who has forgotten it what
+# it is (the website's database could only reset it). English in app.js and as i18n.js's keys; Welsh as its values.
+PIN_TEXTS = [
+    ('Forgot your PIN? Email {team} and the research team will reset it.',
+     'Forgot your PIN? Email {team} and the research team will tell you what it is.',
+     'Wedi anghofio’ch rhif PIN? E-bostiwch {team} a bydd y tîm ymchwil yn ei ailosod.',
+     'Wedi anghofio’ch rhif PIN? E-bostiwch {team} a bydd y tîm ymchwil yn dweud wrthych chi beth ydyw.'),
+    ('The research team can&rsquo;t see your PIN: they can only reset it.',
+     'If you forget your PIN, email the research team and they will tell you what it is.',
+     'Dydy’r tîm ymchwil ddim yn gallu gweld eich rhif PIN: dim ond ei ailosod y gallan nhw.',
+     'Os byddwch chi’n anghofio’ch rhif PIN, e-bostiwch y tîm ymchwil a byddan nhw’n dweud wrthych chi beth ydyw.'),
+    ('or ask the research team to reset your PIN.',
+     'or ask the research team for your PIN.',
+     'neu gofynnwch i’r tîm ymchwil ailosod eich rhif PIN.',
+     'neu gofynnwch i’r tîm ymchwil am eich rhif PIN.'),
+]
+def pin_texts(code, welsh):
+    for en0, en1, cy0, cy1 in PIN_TEXTS:
+        assert code.count(en0) == 1, en0
+        code = code.replace(en0, en1)
+        if welsh:
+            assert code.count(cy0) == 1, cy0
+            code = code.replace(cy0, cy1)
+    return code
+app = pin_texts(app, False)
+
 parts = []
 for f in css_files:
     css = rd(os.path.join(SRC, 'checkin', f))
@@ -78,7 +113,7 @@ parts.append({'t': 'css', 'c': rd(os.path.join(HERE, 'cp.css'))})
 for f in js_files:
     if f == '../config.js': code = conf
     elif f == 'app.js': code = app
-    elif f == 'i18n.js': code = ios184(rd(os.path.join(SRC, 'checkin', f)), 4)
+    elif f == 'i18n.js': code = pin_texts(ios184(rd(os.path.join(SRC, 'checkin', f)), 4), True)
     else: code = rd(os.path.join(SRC, 'checkin', f) if not f.startswith('../') else os.path.join(SRC, f[3:]))
     parts.append({'t': 'js', 'n': f, 'c': code})
     if f == '../switch-api.js':
@@ -149,16 +184,20 @@ page = '\n'.join([
 io.open(os.path.join(OUT, 'app-page.html'), 'w', encoding='utf-8', newline='\n').write(page)
 
 team = '\n'.join([
-    '<!-- wp:shortcode -->[formresults id=%d]<!-- /wp:shortcode -->' % FORM,
     '<!-- wp:html -->',
-    '<div id="hp-team"></div>',
+    '<div id="hp-team" data-src="../app-test-team-data/" data-limit="%d"></div>' % TEAM_LIMIT,
     packed(rd(os.path.join(HERE, 'team.js'))),
     '<!-- /wp:html -->',
 ]) + '\n'
 io.open(os.path.join(OUT, 'team-page.html'), 'w', encoding='utf-8', newline='\n').write(team)
+# the team page's data (a private page): how many entries the form has, then the entries newer than ?after=
+io.open(os.path.join(OUT, 'team-data-page.html'), 'w', encoding='utf-8', newline='\n').write(
+    '<!-- wp:shortcode -->HPTCOUNT [frm-stats id=%d type=count] HPTCOUNTEND %s<!-- /wp:shortcode -->\n' % (FIELDS['kind'], views('team')))
+io.open(os.path.join(OUT, 'remind-page.html'), 'w', encoding='utf-8', newline='\n').write(
+    '<!-- wp:shortcode -->%s<!-- /wp:shortcode -->\n' % views('remind'))
 
 race = '\n'.join([
-    '<!-- wp:shortcode -->[formresults id=%d fields="%d"]<!-- /wp:shortcode -->' % (FORM, FIELDS['race']),
+    '<!-- wp:shortcode -->%s<!-- /wp:shortcode -->' % views('race'),
     '<!-- wp:html -->',
     '<div id="hp-race"></div>',
     packed(rd(os.path.join(HERE, 'race.js'))),
@@ -166,7 +205,7 @@ race = '\n'.join([
 ]) + '\n'
 io.open(os.path.join(OUT, 'race-page.html'), 'w', encoding='utf-8', newline='\n').write(race)
 
-for name in ('app-page.html', 'team-page.html', 'race-page.html'):
+for name in ('app-page.html', 'team-page.html', 'race-page.html', 'team-data-page.html', 'remind-page.html'):
     t = io.open(os.path.join(OUT, name), encoding='utf-8').read()
     # what WordPress's filters could change outside the packed parts: no "&" (other than the fonts link) and no "--"
     outside = re.sub(r'data-[bz]="[^"]*"', '', t).replace(fonts[0], '')

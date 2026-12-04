@@ -1,11 +1,12 @@
 /* HomePulse on the University's CampusPress site: the research team's page (a private page, so only the site's
- * administrators can open it). It reads the HomePulse form's entries, which the site lists on this page in a table,
- * and shows them the way the study's dashboard does: the participants, their profiles and their check-ins, with
- * downloads for Excel (CSV).
+ * administrators can open it). It reads the HomePulse form's entries from a private data page, in pieces (see
+ * loadEntries), and shows them the way the study's dashboard does: the participants, their profiles and their
+ * check-ins, with downloads for Excel (CSV), and each participant's PIN on request.
  *
  * Entries: kind (join, pin, profile, signin, checkin, reminder, contact), participant (the ID; empty on a joining
- * entry, which a "pin" entry ties to its ID), device (a random name per phone) and data (base64 of the answers'
- * JSON). Check-ins are counted once per client_id even if a phone sent one twice. */
+ * entry, which a "pin" entry ties to its ID), device (a random name per phone) and data ("x:" and the hex of the
+ * answers' JSON; "b64:" and base64 before 3 Dec 2026). Check-ins are counted once per client_id even if a phone sent
+ * one twice. */
 (function () {
   const ROOT_ID = 'hp-team';
   const NAMES = ['Red Kite', 'Puffin', 'Otter', 'Grey Seal', 'Dolphin', 'Curlew', 'Kingfisher', 'Badger', 'Brown Hare', 'Heron',
@@ -37,16 +38,59 @@
   const dayUK = iso => new Date(iso).toLocaleDateString('en-CA', { timeZone: 'Europe/London' });
   const cell = v => Array.isArray(v) ? v.join('; ') : v && typeof v === 'object' ? JSON.stringify(v) : v == null ? '' : String(v);
 
-  /* ---- the entries from the site's table ---- */
-  function readEntries() {
+  /* ---- the entries ----
+   * The private data page (the root's data-src) lists the form's entries with a Formidable View, oldest first, at
+   * most data-limit of them after the entry number in ?after= (HPT|entry|kind|participant|device|data|HPE each), and
+   * before them how many entries the form has (HPTCOUNT n HPTCOUNTEND). This page reads them in pieces and keeps a
+   * copy in this browser (IndexedDB), so the next visit reads only the new ones. When the form holds fewer entries
+   * than the copy (some were deleted), everything is read again. "Forget the copy" removes it from this browser.
+   * An older page had the entries in a table on this page itself ([formresults]); that is read too. */
+  const DB = 'homepulse-team', STORE = 'entries';
+  const idb = () => new Promise((res, rej) => { const o = indexedDB.open(DB, 1); o.onupgradeneeded = () => o.result.createObjectStore(STORE, { keyPath: 'id' }); o.onsuccess = () => res(o.result); o.onerror = () => rej(o.error); });
+  const idbAll = async () => { const db = await idb(); return new Promise((res, rej) => { const q = db.transaction(STORE).objectStore(STORE).getAll(); q.onsuccess = () => res(q.result || []); q.onerror = () => rej(q.error); }); };
+  const idbPut = async rows => { if (!rows.length) return; const db = await idb(); return new Promise((res, rej) => { const tx = db.transaction(STORE, 'readwrite'); rows.forEach(r => tx.objectStore(STORE).put(r)); tx.oncomplete = res; tx.onerror = () => rej(tx.error); }); };
+  const idbClear = async () => { const db = await idb(); return new Promise((res, rej) => { const tx = db.transaction(STORE, 'readwrite'); tx.objectStore(STORE).clear(); tx.oncomplete = res; tx.onerror = () => rej(tx.error); }); };
+  async function readPiece(src, after) {
+    const r = await fetch(src + (src.includes('?') ? '&' : '?') + 'after=' + after + '&hp=' + Date.now(), { credentials: 'same-origin', cache: 'no-store' });
+    if (!r.ok) throw new Error('The data page answered ' + r.status);
+    const txt = await r.text();
+    if (!/HPTSTART|HPTEND0/.test(txt)) throw new Error('The data page has no entries list. Are you signed in to the site as an administrator?');
+    const c = /HPTCOUNT\s*([\d,]+)\s*HPTCOUNTEND/.exec(txt), rows = [];
+    const re = /HPT\|(\d+)\|([\w-]*)\|(\d*)\|([\w-]*)\|\s*([^|<]*?)\s*\|HPE/g;
+    for (let m; (m = re.exec(txt));) rows.push({ id: Number(m[1]), kind: m[2], participant: m[3], device: m[4], data: m[5] });
+    return { rows, count: c ? Number(c[1].replace(/,/g, '')) : null };
+  }
+  async function loadEntries(root, note) {
     const t = document.querySelector('table.form_results');
-    if (!t) return null;
-    const heads = Array.from(t.querySelectorAll('thead th')).map(h => h.textContent.trim().toLowerCase());
-    const at = n => heads.indexOf(n);
-    return Array.from(t.querySelectorAll('tbody tr')).filter(tr => tr.cells.length >= heads.length).map((tr, i) => {
-      const c = tr.cells, get = n => at(n) >= 0 && c[at(n)] ? c[at(n)].textContent.trim() : '';
-      return { n: i, kind: get('kind'), participant: get('participant'), device: get('device'), data: decode(get('data')) || {}, race: get('race') };
-    });
+    if (t) {
+      const heads = Array.from(t.querySelectorAll('thead th')).map(h => h.textContent.trim().toLowerCase());
+      const at = n => heads.indexOf(n);
+      return Array.from(t.querySelectorAll('tbody tr')).filter(tr => tr.cells.length >= heads.length).map((tr, i) => {
+        const c = tr.cells, get = n => at(n) >= 0 && c[at(n)] ? c[at(n)].textContent.trim() : '';
+        return { n: i, kind: get('kind'), participant: get('participant'), device: get('device'), data: decode(get('data')) || {}, race: get('race') };
+      });
+    }
+    const src = root.dataset.src, limit = Number(root.dataset.limit) || 1000;
+    if (!src) return null;
+    let have = [];
+    try { have = await idbAll(); } catch (e) { have = []; }
+    for (let fresh = false; ; fresh = true) {
+      const byId = new Map(have.map(r => [r.id, r]));
+      let after = have.reduce((n, r) => Math.max(n, r.id), 0), count = null;
+      for (;;) {
+        note(`Reading entries… ${byId.size} so far`);
+        const p = await readPiece(src, after);
+        if (p.count != null) count = p.count;
+        p.rows.forEach(r => byId.set(r.id, r));
+        try { await idbPut(p.rows); } catch (e) {}
+        // done when this browser has as many entries as the site counts (or, without a count, at a short piece)
+        if (!p.rows.length || (count != null ? byId.size >= count : p.rows.length < limit)) break;
+        after = p.rows[p.rows.length - 1].id;
+      }
+      // fewer entries on the site than here: some were deleted there, so read everything again (once)
+      if (count != null && count < byId.size && !fresh) { try { await idbClear(); } catch (e) {} have = []; continue; }
+      return Array.from(byId.values()).sort((a, b) => a.id - b.id).map((r, i) => ({ n: i, id: r.id, kind: r.kind, participant: r.participant, device: r.device, data: decode(r.data) || {}, race: '' }));
+    }
   }
   function build(entries) {
     const P = new Map(), joins = new Map(), checkins = new Map(), contacts = [];
@@ -56,7 +100,9 @@
       const d = e.data || {};
       if (e.kind === 'pin' && e.participant) {
         const p = person(e.participant); p.pin = d.pin_check || null; p.devices.add(e.device);
+        if (d.pin) p.pinCode = String(d.pin);         // the PIN itself (kept from 4 Dec 2026), to tell a participant who forgot it
         if (d.join_entry != null) { p.alias = aliasOf(Number(d.join_entry)); if (codeOf(Number(d.join_entry)) !== e.participant) p.mismatch = true; }
+        if (d.alias) p.alias = String(d.alias);       // the runner name from the joining order (from 4 Dec 2026)
         const j = d.join && joins.get(d.join);
         if (j) { const jd = j.data; p.joined = jd.sent || ''; p.lang = jd.lang; p.tz = jd.tz;
           ['gender', 'age_band', 'height_band', 'weight_band', 'sensitivity', 'email'].forEach(k => { if (jd[k] != null) p.profile[k] = jd[k]; });
@@ -150,7 +196,8 @@
     const homeKV = h => Object.keys(h || {}).map(k => `<div><span>${esc(k)}</span><b>${esc(cell(h[k]))}</b></div>`).join('');
     root.innerHTML = `<div class="wrap">
       <h1>HomePulse research team page</h1>
-      <p class="sub">Test version on the University site. Only the site's administrators can open this page (signed in at sites.swansea.ac.uk). ${D.entries} form entr${D.entries === 1 ? 'y' : 'ies'} read.</p>
+      <p class="sub">Test version on the University site. Only the site's administrators can open this page (signed in at sites.swansea.ac.uk). ${D.entries} form entr${D.entries === 1 ? 'y' : 'ies'} read.
+        ${state.cached ? ' A copy is kept in this browser so the next visit reads only new entries. <button data-a="forget">Forget the copy</button>' : ''}</p>
       <div class="stats">
         <div class="stat"><b>${D.people.length}</b><span>participants</span></div>
         <div class="stat"><b>${D.checkins.length}</b><span>check-ins</span></div>
@@ -167,7 +214,9 @@
           <td>${p.devices.size}</td><td>${p.signins.map(s => s.ok === false ? '<span class="warn">PIN differs</span>' : '<span class="pill">signed in again</span>').join(' ')}</td></tr>`).join('') || '<tr><td colspan="14">No participants yet.</td></tr>'}
         </tbody></table></div>
         <p class="note">Click a participant for their profile and check-ins. "Signed in again": the participant signed in after signing out or clearing the phone; "PIN differs": that sign-in used a PIN other than the one chosen when joining.</p></section>
-      ${sel ? `<section class="card"><h2>Participant ${esc(sel.code)} <span class="pill">${esc(sel.alias)}</span><span class="sp"></span><button data-a="clear">Show everyone</button></h2>
+      ${sel ? `<section class="card"><h2>Participant ${esc(sel.code)} <span class="pill">${esc(sel.alias)}</span><span class="sp"></span>
+        ${sel.pinCode ? (state.pin === sel.code ? `<span>PIN <b>${esc(sel.pinCode)}</b></span><button data-a="pin">Hide PIN</button>` : '<button data-a="pin">Show PIN</button>') : '<span class="note">No PIN kept (joined before 4 Dec 2026)</span>'}
+        <button data-a="clear">Show everyone</button></h2>
         <div class="kv">${homeKV(Object.assign({ joined: fmtTime(sel.joined), language: sel.lang, 'time zone': sel.tz }, sel.profile))}</div>
         <h2>Home</h2><div class="kv">${homeKV(sel.home) || '<div>Not filled in.</div>'}</div></section>` : ''}
       <section class="card"><h2>${sel ? 'Check-ins of ' + esc(sel.code) : 'All check-ins'} <span class="sp"></span><button class="pri" data-a="csv-checkins">Download check-ins (CSV)</button></h2>
@@ -189,10 +238,15 @@
     const st = document.createElement('style');
     st.textContent = CSS + '\nbody > #page, body > #modal-slide-in-menu, body > #modal-search { display:none !important } body{margin:0 !important;padding:0 !important}';
     root.appendChild(st);
-    const entries = readEntries();
-    if (!entries) { root.innerHTML = '<div class="wrap"><h1>HomePulse research team page</h1><p>The form entries are not on this page. Please sign in to the site as an administrator.</p></div>'; return; }
-    const D = build(entries), state = { q: '', sel: null, more: false };
     const app = document.createElement('div'); root.appendChild(app);
+    const note = m => { app.innerHTML = '<div class="wrap"><h1>HomePulse research team page</h1><p>' + esc(m) + '</p></div>'; };
+    note('Reading entries…');
+    loadEntries(root, note).then(entries => {
+      if (!entries) { note('The form entries are not on this page. Please sign in to the site as an administrator.'); return; }
+      show(entries, !document.querySelector('table.form_results'));
+    }, e => note('The entries could not be read: ' + (e && e.message || e) + ' Please reload the page.'));
+    function show(entries, cached) {
+    const D = build(entries), state = { q: '', sel: null, more: false, pin: null, cached };
     const redraw = () => { const f = document.activeElement && document.activeElement.id === 'hpq'; render(app, D, state); if (f) { const i = document.getElementById('hpq'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); } };
     app.addEventListener('click', e => {
       const b = e.target.closest('[data-a]'), r = e.target.closest('tr[data-code]');
@@ -202,12 +256,15 @@
         if (a === 'csv-people') { const rows = D.people.map(profileRow), cols = PROFILE_COLS.slice(); rows.forEach(r => Object.keys(r).forEach(k => { if (!cols.includes(k)) cols.push(k); })); download(`homepulse-participants-${stamp}.csv`, csv(rows, cols)); }
         if (a === 'clear') { state.sel = null; redraw(); }
         if (a === 'more') { state.more = true; redraw(); }
+        if (a === 'pin') { state.pin = state.pin === state.sel ? null : state.sel; redraw(); }
+        if (a === 'forget') { idbClear().then(() => note('The copy in this browser is removed. Reload the page to read the entries again.'), () => note('The copy could not be removed.')); }
         return;
       }
-      if (r) { state.sel = state.sel === r.dataset.code ? null : r.dataset.code; state.more = false; redraw(); }
+      if (r) { state.sel = state.sel === r.dataset.code ? null : r.dataset.code; state.more = false; state.pin = null; redraw(); }
     });
     app.addEventListener('input', e => { if (e.target.id === 'hpq') { state.q = e.target.value; redraw(); } });
     redraw();
+    }
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();
