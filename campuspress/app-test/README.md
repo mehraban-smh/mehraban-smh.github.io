@@ -26,6 +26,7 @@ No page lists every entry at once. Formidable Views of the HomePulse form (form 
 | 88 race board | each participant's newest race figures (race not empty, participant "unique: newest") | `app-test-race/` |
 | 89 reminder records | the reminder column of the "reminder" entries | `app-test-remind/` |
 | 90 newest check-in per phone | the reminder column of each device's newest check-in | `app-test-remind/` |
+| 118 reminder records, last 3 hours | the reminder column of every entry made in the last 3 hours (entry creation date, no field filter) | `app-test-remind/` |
 | 91 joining order | a `j` for every joining entry before `before=` (between `HPR` and `HPRE`) | the form's success message |
 | 48 read-back | a participant's own entries for the right lock, after `?after=` | `app-test-mine/` |
 | 49 participant check | whether an ID has locked entries (at most one row) | `app-test-mine/` |
@@ -34,6 +35,11 @@ No page lists every entry at once. Formidable Views of the HomePulse form (form 
   1,000 entries) and keeps a copy in the browser (IndexedDB), so a later visit reads only the new entries. The data
   page also says how many entries the form has (`[frm-stats id=10 type=count]`); when the form has fewer than at the
   last visit (entries were deleted), the page reads everything again.
+- **Views can be a few minutes behind.** Formidable keeps each field filter's result in the site's object cache for
+  5 minutes, and on this site a new entry does not clear it (seen on 4 December 2026: a new entry showed up in a
+  View filtered on a field only when that cache ran out). Views filtered on the entry number or the creation date
+  are always current. So the reminder page also lists every record of the last 3 hours (View 118): the sender sees
+  a check-in made just before the hour. Signing in on another phone and the race board can lag by up to 5 minutes.
 - The form's success message is `HPOK [id] HPEND[if 10 equals="join"] [display-frm-data id=91 before="[id]"][/if 10]`:
   a joining participant's runner name comes from how many joined before them. **Do not delete joining entries during
   the study**: a later participant could then get the same runner name as an earlier one.

@@ -1,6 +1,6 @@
 """The HomePulse check-in app, the race board and the research team page as CampusPress page contents.
 usage: python make_cpapp.py <switch folder> <site base url> <out folder> [--form=3] [--fields=10,11,12,13,14,16,19]
-                            [--views=team:87,race:88,remind:89+90] [--team-limit=1000]
+                            [--views=team:87,race:88,remind:89+90+118] [--team-limit=1000]
                             [--remkey=<file with the reminder public key>] [--remind-page=<the Android reminders page>]
 
 <site base url> is the CampusPress site, e.g. https://homepulse.swansea.ac.uk/ ; the pages it expects next to the app:
@@ -9,8 +9,9 @@ usage: python make_cpapp.py <switch folder> <site base url> <out folder> [--form
                     message: HPOK [id] HPEND, and for a joining entry the "joining order" View (HPR, a j for every
                     earlier joining entry, HPRE), from which the app names the runner
   app-test-race/    the race View (each runner's newest race figures) and the race board (out/race-page.html)
-  app-test-remind/  two Views (out/remind-page.html): the reminder records, and each phone's newest check-in record;
-                    the locked records only, for the reminder sender
+  app-test-remind/  three Views (out/remind-page.html): the reminder records, each phone's newest check-in record,
+                    and the records of the last 3 hours (always current; the other two can be minutes behind, see
+                    README.md); the locked records only, for the reminder sender
   app-test-mine/    two Formidable Views of the form: a participant's own entries for the right lock (?k=), newer than
                     ?after=, and whether a participant (?who=) has locked entries at all; the app reads them from there
   app-test-team/    private: the team page (out/team-page.html)
@@ -29,7 +30,7 @@ SRC, BASE, OUT = sys.argv[1:4]
 opts = dict(a[2:].split('=', 1) for a in sys.argv[4:] if a.startswith('--') and '=' in a)
 FORM = int(opts.get('form', '3'))
 FIELDS = dict(zip(['kind', 'participant', 'device', 'data', 'race', 'reminder', 'lock'], [int(x) for x in opts.get('fields', '10,11,12,13,14,16,19').split(',')]))
-VIEWS = {k: [int(x) for x in v.split('+')] for k, v in (a.split(':') for a in opts.get('views', 'team:87,race:88,remind:89+90').split(','))}
+VIEWS = {k: [int(x) for x in v.split('+')] for k, v in (a.split(':') for a in opts.get('views', 'team:87,race:88,remind:89+90+118').split(','))}
 TEAM_LIMIT = int(opts.get('team-limit', '1000'))
 views = lambda name: ''.join('[display-frm-data id=%d]' % v for v in VIEWS[name])
 HERE = os.path.dirname(os.path.abspath(__file__))
