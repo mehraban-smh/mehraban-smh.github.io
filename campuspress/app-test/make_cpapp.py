@@ -120,7 +120,7 @@ for f in js_files:
     if f == '../switch-api.js':
         parts.append({'t': 'js', 'n': 'switch-cp.js', 'c': rd(os.path.join(HERE, 'switch-cp.js'))})
 bundle = json.dumps(parts, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
-z = base64.b64encode(gzip.compress(bundle, 9)).decode('ascii')
+z = base64.b64encode(gzip.compress(bundle, 9, mtime=0)).decode('ascii')
 
 
 def packed(code, extra=''):
