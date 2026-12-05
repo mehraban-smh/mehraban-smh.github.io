@@ -29,6 +29,13 @@
  * Only records carrying the token (dt) of an accepted subscription of that ID count; the schedule is the newest
  * one from the newest subscription's phone. The page lists entries oldest first, which is the order used.
  *
+ * A moment's trouble does not fail the run: the page is read up to three times (10 and then 20 seconds apart, each
+ * try at most 30 seconds), and a push that the push service could not take (busy, its own error, no answer) is sent
+ * once more after everyone else's, 5 seconds later (not after the run's first 3 minutes). A push is sent again only
+ * when the first did not get through, and a phone shows a new reminder in place of an earlier one (the same tag and
+ * topic). The run fails (and GitHub emails) only when the page could not be read at all, or every push failed; the
+ * next run of the same hour then tries again.
+ *
  * Secrets: VAPID_PRIVATE_KEY (the same as for send.js). Optional: REMIND_URL, APP_URL, DRY_RUN=1, SELFTEST=1,
  * JUDGE_AT_HOUR=1, FORCE_PARTICIPANT=<4-digit ID> (a test reminder to that participant now, whatever the rules say).
  * The logs of a public repository are public: they show counts only, never an ID, a time or an address. */
@@ -140,11 +147,31 @@ function payload(lang, appName, appUrl) {
     navigate: appUrl + (appUrl.includes('?') ? '&' : '?') + 'from=push', tag: 'switch-checkin', silent: false } };
 }
 
-/* ---- the page: every locked record in the reminder column ---- */
+/* ---- the page: every locked record in the reminder column ----
+ * The University site now and then answers slowly or with an error for a moment (on 5 Dec 2026 one run at 12:00
+ * failed and the next, 30 seconds later, worked), so the page is tried again before the run gives up. */
+const READ_WAITS = [0, 10000, 20000];               // before each try
+const READ_TIMEOUT = 30000;                         // each try
+const PUSH_RETRY_WAIT = 5000;
+const wait = ms => new Promise(res => setTimeout(res, ms));
+async function readPage(url) {
+  let last;
+  for (let i = 0; i < READ_WAITS.length; i++) {
+    if (READ_WAITS[i]) await wait(READ_WAITS[i]);
+    try {
+      const r = await fetch(url + (url.includes('?') ? '&' : '?') + 'hp=' + Date.now(),
+        { headers: { 'Cache-Control': 'no-cache' }, signal: AbortSignal.timeout(READ_TIMEOUT) });
+      if (!r.ok) throw new Error('reminder page ' + r.status);
+      return await r.text();
+    } catch (e) {
+      last = e;
+      console.error(`The reminder page did not answer (try ${i + 1} of ${READ_WAITS.length}):`, e.message);
+    }
+  }
+  throw last;
+}
 async function readRecords(url, key) {
-  const r = await fetch(url + (url.includes('?') ? '&' : '?') + 'hp=' + Date.now(), { headers: { 'Cache-Control': 'no-cache' } });
-  if (!r.ok) throw new Error('reminder page ' + r.status);
-  const html = await r.text();
+  const html = await readPage(url);
   const sealed = html.match(/r1\.[A-Za-z0-9_-]{40,}/g) || [];
   const recs = sealed.map(s => open(key, s));
   return { found: sealed.length, records: recs.filter(Boolean), unreadable: recs.filter(x => !x).length };
@@ -209,24 +236,38 @@ function selfTest() {
 if (process.env.SELFTEST) selfTest();
 
 /* ---- the run ---- */
+// a push the push service could not take (429 busy, 5xx its own error, or no answer at all) is worth sending once
+// more; any other answer (404/410: the subscription has expired; 400/403: refused) would only come again
+const tryAgain = e => { const code = e.statusCode || 0; return !code || code === 429 || code >= 500; };
+const RETRY_UNTIL = 3 * MIN;                        // no second tries after this long (the workflow stops a run at 5 minutes)
 async function once(key, opts, webpush) {
-  const now = Date.now();
+  const started = Date.now(), now = started;
   let read;
   try { read = await readRecords(opts.remindUrl, key); }
   catch (e) { console.error('Could not read the reminder page:', e.message); return { failed: true }; }
   const P = build(read.records), tally = {};
   let sent = 0, gone = 0, failed = 0;
+  const send = p => webpush.sendNotification(p.sub, JSON.stringify(payload(p.sched && p.sched.lang, opts.appName, opts.appUrl)),
+    { TTL: 1500, urgency: 'high', topic: 'homepulseCheckin', timeout: 15000 });
+  const failedFor = e => {
+    if (e.statusCode === 404 || e.statusCode === 410) gone++;
+    else { failed++; console.error('A push failed:', e.statusCode || '', (e.body || e.message || '').toString().slice(0, 120)); }
+  };
+  // everyone due first; then, 5 seconds later, a second try for the pushes the push service could not take
+  const again = [];
   for (const p of P.values()) {
     const why = decide(p, now, opts);
     tally[why] = (tally[why] || 0) + 1;
     if (why !== 'send' || opts.dry) continue;
-    try {
-      await webpush.sendNotification(p.sub, JSON.stringify(payload(p.sched && p.sched.lang, opts.appName, opts.appUrl)),
-        { TTL: 1500, urgency: 'high', topic: 'homepulseCheckin', timeout: 15000 });
-      sent++;
-    } catch (e) {
-      if (e.statusCode === 404 || e.statusCode === 410) gone++;
-      else { failed++; console.error('A push failed:', e.statusCode || '', (e.body || e.message || '').toString().slice(0, 120)); }
+    try { await send(p); sent++; }
+    catch (e) { if (tryAgain(e)) again.push([p, e]); else failedFor(e); }
+  }
+  if (again.length) {
+    console.error(`${again.length} push(es) did not get through; trying again`);
+    if (Date.now() - started < RETRY_UNTIL) await wait(PUSH_RETRY_WAIT);
+    for (const [p, first] of again) {
+      if (Date.now() - started >= RETRY_UNTIL) { failedFor(first); continue; }
+      try { await send(p); sent++; } catch (e) { failedFor(e); }
     }
   }
   console.log(`${new Date(now).toISOString()} records ${read.found} (unreadable ${read.unreadable}), participants ${P.size}:`,
