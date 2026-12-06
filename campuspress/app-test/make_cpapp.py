@@ -27,9 +27,9 @@ iPhone, the reminders page on Android). Styles and scripts go into the page gzip
 changes characters such as "&" in a page's scripts, and the app is too big to go in as it is. A short loader unpacks
 them and adds them to the page in the order index.html loads them, as ordinary scripts.
 
-The research dashboard is the study's own (switch/dashboard: index.html's body, dashboard.css and dashboard.js, used as
-they are). cp-dash.js, put in after switch-api.js, gives it its data from the form's entries instead of the database;
-cp-entries.js reads the entries for it and for the team page, and keeps one copy of them in the browser for both."""
+The research dashboard is dash/ (index.html's body, and its stylesheets and scripts in the order index.html lists them,
+with config.js and switch-api.js from the switch folder and cp-entries.js from here). cp-entries.js reads the form's
+entries for it and for the team page, and keeps one copy of them in the browser for both."""
 import sys, re, io, os, json, gzip, base64
 
 SRC, BASE, OUT = sys.argv[1:4]
@@ -216,16 +216,17 @@ race = '\n'.join([
 ]) + '\n'
 io.open(os.path.join(OUT, 'race-page.html'), 'w', encoding='utf-8', newline='\n').write(race)
 
-# ---- the research dashboard: the study's own (switch/dashboard), on a private page, with its data from the form's
-# entries: cp-entries.js reads them from the team data page and cp-dash.js gives them to the dashboard as
-# window.SWITCH; the dashboard's files are used as they are ----
-dhtml = rd(os.path.join(SRC, 'dashboard', 'index.html'))
+# ---- the research dashboard (dash/), on a private page: cp-entries.js reads the form's entries from the team data
+# page (and keeps one copy of them in the browser, shared with the team page), data.js turns them into the study's
+# data and dashboard.js shows it. dash/index.html lists the parts in the order they run ----
+DASH = os.path.join(HERE, 'dash')
+dhtml = rd(os.path.join(DASH, 'index.html'))
 dhead = dhtml[dhtml.index('<head>'):dhtml.index('</head>')]
 dbody = dhtml[dhtml.index('<body>') + 6:dhtml.index('</body>')]
-dcss_files = re.findall(r'<link rel="stylesheet" href="([\w.-]+\.css)\?v=\d+">', dhead)
-assert dcss_files == ['dashboard.css'], dcss_files
-djs_files = re.findall(r'<script src="([\w./-]+\.js)\?v=\d+"(?: defer)?></script>', dhead + dbody)
-assert djs_files == ['../config.js', '../switch-api.js', 'dashboard.js'], djs_files
+dcss_files = re.findall(r'<link rel="stylesheet" href="([\w.-]+\.css)">', dhead)
+assert dcss_files == ['brand.css', 'dashboard.css'], dcss_files
+djs_files = re.findall(r'<script src="([\w./-]+\.js)"></script>', dhead + dbody)
+assert djs_files == ['../config.js', '../switch-api.js', '../cp-entries.js', 'data.js', 'icons.js', 'dashboard.js'], djs_files
 dfonts = re.findall(r'<link href="(https://fonts\.googleapis\.com/[^"]+)" rel="stylesheet">', dhead)
 assert len(dfonts) == 1, dfonts
 # SheetJS, only for "Download Excel", from cdnjs and pinned with its SRI hash, as index.html loads it
@@ -233,24 +234,21 @@ xlsx = re.findall(r'<script src="(https://cdnjs\.cloudflare\.com/ajax/libs/xlsx/
 assert len(xlsx) == 1, xlsx
 dstage = re.sub(r'<!--.*?-->', '', dbody, flags=re.S)
 dstage = '\n'.join(l for l in dstage.split('\n') if l.strip())
-assert '<script' not in dstage and all('id="%s"' % i in dstage for i in ('app', 'who', 'appName', 'tip', 'toast', 'toastTitle', 'toastSub')), 'the dashboard page body'
-# the bar's link to the website's home page becomes the way back to the team page
-dstage, n = re.subn(r'<a href="https://mehraban\.uk/">.*?</a>', '<a href="%s">&larr; <b>Team page</b> <span class="dim">&middot; participants, PINs, CSV</span></a>' % TEAM_PAGE, dstage, flags=re.S)
-assert n == 1, 'the link in the dashboard bar'
+assert '<script' not in dstage and all('id="%s"' % i in dstage for i in ('app', 'tip', 'toast', 'toastIc', 'toastTitle', 'toastSub')), 'the dashboard page body'
 
 dparts = []
 for f in dcss_files:
-    css = rd(os.path.join(SRC, 'dashboard', f))
+    css = rd(os.path.join(DASH, f))
     assert 'url(' not in css, f + ' has a url()'
-    dparts.append({'t': 'css', 'c': css})
+    dparts.append({'t': 'css', 'n': f, 'c': css})
 for f in djs_files:
     if f == '../config.js': code = conf
-    elif f.startswith('../'): code = rd(os.path.join(SRC, f[3:]))
-    else: code = rd(os.path.join(SRC, 'dashboard', f))
+    elif f == '../switch-api.js': code = rd(os.path.join(SRC, 'switch-api.js'))
+    elif f == '../cp-entries.js': code = rd(os.path.join(HERE, 'cp-entries.js'))
+    else: code = rd(os.path.join(DASH, f))
     dparts.append({'t': 'js', 'n': f, 'c': code})
-    if f == '../switch-api.js':
-        dparts.append({'t': 'js', 'n': 'cp-entries.js', 'c': rd(os.path.join(HERE, 'cp-entries.js'))})
-        dparts.append({'t': 'js', 'n': 'cp-dash.js', 'c': rd(os.path.join(HERE, 'cp-dash.js'))})
+for x in dparts:
+    assert not re.search(r'test version', x['c'], re.I), x['n'] + ' says "test version"'
 dbundle = json.dumps(dparts, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
 dz = base64.b64encode(gzip.compress(dbundle, 9, mtime=0)).decode('ascii')
 
@@ -262,13 +260,13 @@ dash_loader = r"""(function () {
     if (!root.contains(s) && !/admin-bar|dashicons/.test((s.id || '') + ' ' + (s.href || ''))) s.disabled = true;
   });
   document.body.className = Array.prototype.filter.call(document.body.classList, function (c) { return /^(admin-bar|logged-in|customize-support)$/.test(c); }).join(' ');
-  /* what the dashboard's index.html loads from elsewhere: its fonts, and SheetJS for "Download Excel" (pinned with
-     its SRI hash; the dashboard works without it) */
+  /* what dash/index.html loads from elsewhere: its fonts, and SheetJS for "Download Excel" (pinned with its SRI
+     hash; the dashboard works without it) */
   function tag(n, a, parent) { var e = document.createElement(n); for (var k in a) e.setAttribute(k, a[k]); parent.appendChild(e); return e; }
   tag('link', { rel: 'stylesheet', href: 'FONTS_URL' }, root);
   tag('script', { src: 'XLSX_URL', integrity: 'XLSX_SRI', crossorigin: 'anonymous', referrerpolicy: 'no-referrer', async: '' }, document.head);
   var app = document.getElementById('app');
-  function fail() { if (app) app.innerHTML = '<div class="empty">This page needs a newer browser. Please open it in an up-to-date Chrome, Edge, Firefox or Safari.</div>'; }
+  function fail() { if (app) app.innerHTML = '<div class="state">This page needs a newer browser. Please open it in an up-to-date Chrome, Edge, Firefox or Safari.</div>'; }
   if (!window.DecompressionStream || !window.TextDecoder) return fail();
   var bin = atob(me.getAttribute('data-z')), bytes = new Uint8Array(bin.length);
   for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
@@ -284,6 +282,7 @@ for k, v in [('FONTS_URL', dfonts[0]), ('XLSX_URL', xlsx[0][0]), ('XLSX_SRI', xl
     assert dash_loader.count(k) == 1 and "'" not in v, k
     dash_loader = dash_loader.replace(k, v)
 
+# the site's theme is hidden (the dashboard is the whole page); WordPress's admin bar stays at the top
 dash_theme = """<style>
   body > #page, body > #modal-slide-in-menu, body > #modal-search { display: none !important; }
   body { margin: 0 !important; padding: 0 !important; }
@@ -291,7 +290,7 @@ dash_theme = """<style>
 </style>"""
 dash = '\n'.join([
     '<!-- wp:html -->',
-    '<div id="hp-dash" data-src="%s" data-page="frm-page-%d" data-limit="%d">' % (TEAM_DATA, VIEWS['team'][0], TEAM_LIMIT),
+    '<div id="hp-dash" data-src="%s" data-page="frm-page-%d" data-limit="%d" data-team="%s">' % (TEAM_DATA, VIEWS['team'][0], TEAM_LIMIT, TEAM_PAGE),
     dash_theme,
     dstage,
     packed(dash_loader, ' data-z="%s"' % dz),

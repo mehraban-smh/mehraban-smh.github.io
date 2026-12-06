@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex, nofollow">
+<meta name="color-scheme" content="light dark">
+<title>HomePulse · research dashboard</title>
+<!-- The parts of the research dashboard page. make_cpapp.py packs the stylesheets and scripts below, in this order,
+     into dashboard-page.html (the private page "dashboard/" on the University's site) and adds the fonts and SheetJS
+     with the addresses given here. The page root (#hp-dash) carries data-src, data-page, data-limit and data-team. -->
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600..800&family=Plus+Jakarta+Sans:wght@400..800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="brand.css">
+<link rel="stylesheet" href="dashboard.css">
+<!-- SheetJS 0.18.5, only for "Download Excel" (the page works without it). Pinned with its SRI hash. -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js" integrity="sha512-r22gChDnGvBylk90+2e/ycr3RVrDi8DIOkIGNhJlKfuyQM4tIRAI062MaV8sfjQKYVGjOBaZBOA87z+IhZE9DA==" crossorigin="anonymous" referrerpolicy="no-referrer" async></script>
+<script src="../config.js"></script>
+<script src="../switch-api.js"></script>
+<script src="../cp-entries.js"></script>
+<script src="data.js"></script>
+<script src="icons.js"></script>
+<script src="dashboard.js"></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to the main content</a>
+<div id="app"><div class="state" role="status"><span class="spinner" aria-hidden="true"></span>Opening the dashboard&hellip;</div></div>
+<noscript><div class="state">This dashboard needs JavaScript. Turn it on and reload the page.</div></noscript>
+<div class="tooltip" id="tip" role="tooltip" hidden></div>
+<div class="toast" id="toast" role="status" aria-live="polite"><span class="toast-ic" id="toastIc" aria-hidden="true"></span><span class="toast-text"><b class="toast-title" id="toastTitle"></b><span class="toast-sub" id="toastSub"></span></span></div>
+</body>
+</html>
