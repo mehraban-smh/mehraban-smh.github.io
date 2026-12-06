@@ -1,6 +1,6 @@
 /* HomePulse on the University's CampusPress site - the hourly reminder sender (switch/push/cp-send.js).
  *
- * The app on CampusPress (homepulse.swansea.ac.uk/app-test/) keeps no database here. With every reminder setting and
+ * The app on CampusPress (homepulse.swansea.ac.uk/app/) keeps no database here. With every reminder setting and
  * every check-in it leaves a LOCKED record in its form's "reminder" column; the site lists that column, and nothing
  * else, on a public page (REMIND_URL). This script reads the page, opens the records with the reminder key (derived
  * from VAPID_PRIVATE_KEY, see remkey.js), rebuilds each participant's state, and sends a Web Push reminder to each
@@ -286,8 +286,8 @@ async function main() {
   webpush.setVapidDetails('mailto:s.mehraban2@swansea.ac.uk', pub, priv);
   const zone = cfgVal('timeZone') || STUDY_ZONE;
   const opts = {
-    remindUrl: process.env.REMIND_URL || 'https://homepulse.swansea.ac.uk/app-test-remind/',
-    appUrl: process.env.APP_URL || 'https://homepulse.swansea.ac.uk/app-test/',
+    remindUrl: process.env.REMIND_URL || 'https://homepulse.swansea.ac.uk/app-remind/',
+    appUrl: process.env.APP_URL || 'https://homepulse.swansea.ac.uk/app/',
     appName: cfgVal('appName') || 'HomePulse', gap: cfgNum('checkinGapMin') || 45, zone,
     endsAt: dayEndsAt(cfgVal('studyEnd'), zone), dry: process.env.DRY_RUN === '1', atHour: process.env.JUDGE_AT_HOUR === '1',
     force: /^\d{4}$/.test((process.env.FORCE_PARTICIPANT || '').trim()) ? process.env.FORCE_PARTICIPANT.trim() : ''

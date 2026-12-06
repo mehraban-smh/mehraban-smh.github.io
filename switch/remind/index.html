@@ -43,7 +43,7 @@
   var cy = q.get('lang') === 'cy';
   // only back to the study app (and, for testing, a local copy)
   var back = q.get('back') || '';
-  if (!/^(https:\/\/(homepulse\.swansea\.ac\.uk\/|sites\.swansea\.ac\.uk\/homepulse\/)|http:\/\/127\.0\.0\.1:\d+\/homepulse\/)[^#\s]*$/.test(back)) back = 'https://homepulse.swansea.ac.uk/app-test/';
+  if (!/^(https:\/\/(homepulse\.swansea\.ac\.uk\/|sites\.swansea\.ac\.uk\/homepulse\/)|http:\/\/127\.0\.0\.1:\d+\/homepulse\/)[^#\s]*$/.test(back)) back = 'https://homepulse.swansea.ac.uk/app/';
   var T = cy ? {
     h: 'Troi nodiadau atgoffa HomePulse ymlaen',
     p: 'Tapiwch y botwm, yna dewiswch <b>Caniatáu</b>. Byddwch chi’n cael nodyn atgoffa bob awr rydych chi gartref, byth yn syth ar ôl cofnod, a byddwch chi’n mynd yn ôl i’r ap ar unwaith.',
