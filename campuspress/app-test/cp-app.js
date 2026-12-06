@@ -21,7 +21,6 @@ const CP_NO_PUSH_KEY = 'switch_cp_no_push';               // '1': the reminders 
 const iosBelow = (maj, min) => { const m = /OS (\d+)_(\d+)/.exec(navigator.userAgent); return !!m && (+m[1] < maj || (+m[1] === maj && +m[2] < min)); };
 
 Object.assign(CY, {
-  'Test version on the University site': 'Fersiwn prawf ar wefan y Brifysgol',
   'Reminders are on': 'Mae’r nodiadau atgoffa ymlaen',
   'You&rsquo;ll get a reminder each hour you&rsquo;re at home, unless you&rsquo;ve just checked in.':
     'Byddwch chi’n cael nodyn atgoffa bob awr rydych chi gartref, oni bai eich bod chi newydd gofnodi.',
@@ -196,13 +195,12 @@ saveLanguage = async function(l){
   if(PUSH.status() === 'on') quiet(PUSH.sync());
 };
 
-/* ---- Settings and the first screen: the test version, and the reCAPTCHA notice ---- */
+/* ---- Settings and the first screen: the reCAPTCHA notice ---- */
 const rcNotice = () => `<p class="note cp-rc">${tr('This app is protected by reCAPTCHA and the Google {privacy} and {terms} apply.', {
   privacy: `<a href="https://policies.google.com/privacy" target="_blank" rel="noopener">${tr('Privacy Policy')}</a>`,
   terms: `<a href="https://policies.google.com/terms" target="_blank" rel="noopener">${tr('Terms of Service')}</a>` })}</p>`;
 const settings0 = SCREENS.settings;
 SCREENS.settings = () => settings0()
-  .replace(`<section class="card about"><b class="card-t">${tr('About')}</b>`, `<section class="card about"><b class="card-t">${tr('About')}</b><p class="note"><b>${tr('Test version on the University site')}</b></p>`)
   .replace(/<\/section>\s*$/, rcNotice() + '</section>');
 const welcome0 = SCREENS.welcome;
 SCREENS.welcome = () => welcome0().replace(/<\/div><\/div>\s*$/, rcNotice() + '</div></div>');

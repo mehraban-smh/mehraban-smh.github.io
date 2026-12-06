@@ -1,10 +1,12 @@
-# The check-in app on CampusPress (test version)
+# The check-in app on CampusPress
 
-A test of running the HomePulse check-in app on the University's CampusPress site, with the answers stored in the
-site's own HomePulse form (Formidable) instead of the study database. Nothing here changes the website.
+The HomePulse check-in app as it runs for the study on the University's CampusPress site
+(https://homepulse.swansea.ac.uk/), with the answers stored in the site's own HomePulse form (Formidable) instead of
+a database. Nothing here changes the website.
 
 - `switch-cp.js`: the app's data layer on CampusPress (joining, check-ins, profile, the race board).
-- `cp-app.js`: put into the app just before it starts: hourly calendar reminders in Settings (the site cannot send notifications).
+- `cp-app.js`: put into the app just before it starts: the hourly reminders (Declarative Web Push on iPhone, the
+  reminders page on Android and computers) and Google's reCAPTCHA notice.
 - `team.js`: the research team's page (private), reading the form's entries.
 - `cp-entries.js`: reads the form's entries from the private data page for the team page and the dashboard, and keeps
   one copy of them in the browser for both.
@@ -16,10 +18,10 @@ site's own HomePulse form (Formidable) instead of the study database. Nothing he
 
     python campuspress/app-test/make_cpapp.py switch https://homepulse.swansea.ac.uk/ campuspress/app-test
 
-Pages on the site (https://homepulse.swansea.ac.uk/): `app-test/` (the app), `app-test-store/` (the form), `app-test-race/` (the race board),
-`app-test-remind/` (the locked reminder records), `app-test-mine/` (two Formidable Views the app reads back from),
-`app-test-team/` (private, the team page), `app-test-dashboard/` (private, the research dashboard) and
-`app-test-team-data/` (private, the entries for the team page and the dashboard).
+Pages on the site (https://homepulse.swansea.ac.uk/): `app/` (the app), `app-store/` (the form), `race/` (the race board),
+`app-remind/` (the locked reminder records), `app-mine/` (two Formidable Views the app reads back from),
+`team/` (private, the team page), `dashboard/` (private, the research dashboard) and
+`team-data/` (private, the entries for the team page and the dashboard).
 
 ## Sized for the study (60 participants, hourly check-ins 7 am–10 pm, 31 days: about 32,000 entries)
 
@@ -27,14 +29,14 @@ No page lists every entry at once. Formidable Views of the HomePulse form (form 
 
 | View | Shows | Used by |
 |---|---|---|
-| 87 team data | `HPT|entry|kind|participant|device|data|HPE` for the entries after `?after=`, oldest first, 1,000 a page (`frm-page-87=`) | `app-test-team-data/` (private), read by the team page and the dashboard |
-| 88 race board | each participant's newest race figures (race not empty, participant "unique: newest") | `app-test-race/` |
-| 89 reminder records | the reminder column of the "reminder" entries | `app-test-remind/` |
-| 90 newest check-in per phone | the reminder column of each device's newest check-in | `app-test-remind/` |
-| 118 reminder records, last 3 hours | the reminder column of every entry made in the last 3 hours (entry creation date, no field filter) | `app-test-remind/` |
+| 87 team data | `HPT|entry|kind|participant|device|data|HPE` for the entries after `?after=`, oldest first, 1,000 a page (`frm-page-87=`) | `team-data/` (private), read by the team page and the dashboard |
+| 88 race board | each participant's newest race figures (race not empty, participant "unique: newest") | `race/` |
+| 89 reminder records | the reminder column of the "reminder" entries | `app-remind/` |
+| 90 newest check-in per phone | the reminder column of each device's newest check-in | `app-remind/` |
+| 118 reminder records, last 3 hours | the reminder column of every entry made in the last 3 hours (entry creation date, no field filter) | `app-remind/` |
 | 91 joining order | a `j` for every joining entry before `before=` (between `HPR` and `HPRE`) | the form's success message |
-| 48 read-back | a participant's own entries for the right lock, after `?after=` | `app-test-mine/` |
-| 49 participant check | whether an ID has locked entries (at most one row) | `app-test-mine/` |
+| 48 read-back | a participant's own entries for the right lock, after `?after=` | `app-mine/` |
+| 49 participant check | whether an ID has locked entries (at most one row) | `app-mine/` |
 
 - The team page and the dashboard read the data page a page at a time (the first, then four at once: the site takes
   3–9 seconds for 1,000 entries) and keep one copy in the browser (IndexedDB), so a later visit to either reads only
@@ -55,7 +57,7 @@ No page lists every entry at once. Formidable Views of the HomePulse form (form 
   so the team can tell a participant who forgot it.
 
 Signing in on another phone: every entry for a participant carries a lock made from their ID and PIN (the form's
-"lock" field, 19). `app-test-mine/` shows a participant's own entries only for the right lock (View 48: lock is
+"lock" field, 19). `app-mine/` shows a participant's own entries only for the right lock (View 48: lock is
 `L[get param=k]`, sorted by entry ID; it shows nothing without it) and says whether an ID has locked entries at all
 (View 49: participant is `[get param=who]` and lock starts with `L`; not `p`, which WordPress keeps for itself), so the app can bring back the answers,
 check-ins and home hours, and tell a wrong PIN.
@@ -67,11 +69,11 @@ Settings) refuses an entry that holds any of about 66,000 short spam words anywh
 blocked spam!"), and long base64 text holds one by chance in about one check-in in four. None of those words can be
 made of 0-9 and a-f.
 
-## The research dashboard (`app-test-dashboard/`, private)
+## The research dashboard (`dashboard/`, private)
 
 The study's own dashboard (`switch/dashboard`: its page, `dashboard.css` and `dashboard.js`, unchanged), with
 `config.js` (the CampusPress settings, as for the app) and `switch-api.js`. `cp-dash.js`, put in after `switch-api.js`,
-gives it everything it asks `window.SWITCH` for from the form's entries, read from `app-test-team-data/` as the team
+gives it everything it asks `window.SWITCH` for from the form's entries, read from `team-data/` as the team
 page reads them:
 
 - Participants: every participant ID with entries, with the answers given when joining (the joining entry, which the

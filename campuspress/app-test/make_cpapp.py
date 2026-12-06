@@ -5,19 +5,19 @@ usage: python make_cpapp.py <switch folder> <site base url> <out folder> [--form
                             [--remkey=<file with the reminder public key>] [--remind-page=<the Android reminders page>]
 
 <site base url> is the CampusPress site, e.g. https://homepulse.swansea.ac.uk/ ; the pages it expects next to the app:
-  app-test/         the app (out/app-page.html)
-  app-test-store/   the HomePulse form, [formidable id=3]: the app posts its entries there. The form's success
+  app/              the app (out/app-page.html)
+  app-store/        the HomePulse form, [formidable id=3]: the app posts its entries there. The form's success
                     message: HPOK [id] HPEND, and for a joining entry the "joining order" View (HPR, a j for every
                     earlier joining entry, HPRE), from which the app names the runner
-  app-test-race/    the race View (each runner's newest race figures) and the race board (out/race-page.html)
-  app-test-remind/  three Views (out/remind-page.html): the reminder records, each phone's newest check-in record,
+  race/             the race View (each runner's newest race figures) and the race board (out/race-page.html)
+  app-remind/       three Views (out/remind-page.html): the reminder records, each phone's newest check-in record,
                     and the records of the last 3 hours (always current; the other two can be minutes behind, see
                     README.md); the locked records only, for the reminder sender
-  app-test-mine/    two Formidable Views of the form: a participant's own entries for the right lock (?k=), newer than
+  app-mine/         two Formidable Views of the form: a participant's own entries for the right lock (?k=), newer than
                     ?after=, and whether a participant (?who=) has locked entries at all; the app reads them from there
-  app-test-team/    private: the team page (out/team-page.html), with a link to the dashboard
-  app-test-dashboard/  private: the study's research dashboard (out/dashboard-page.html), reading the same data page
-  app-test-team-data/  private: the team View (out/team-data-page.html): the entries newer than ?after=, in pages of
+  team/             private: the team page (out/team-page.html), with a link to the dashboard
+  dashboard/        private: the study's research dashboard (out/dashboard-page.html), reading the same data page
+  team-data/        private: the team View (out/team-data-page.html): the entries newer than ?after=, in pages of
                     --team-limit (the View's own page size; the page in frm-page-<View>=), and how many entries the
                     form has
 
@@ -48,7 +48,7 @@ assert re.fullmatch(r'[A-Za-z0-9_-]{87}', REMKEY), 'the reminder public key (65 
 REMIND_PAGE = opts.get('remind-page', 'https://mehraban.uk/switch/remind/')
 ICON_URL = opts.get('icon', 'https://sites.swansea.ac.uk/homepulse/files/2026/12/homepulse-icon-192.jpg')
 # the private pages, from each other (the data page is read by the team page and the dashboard)
-TEAM_PAGE, DASH_PAGE, TEAM_DATA = '../app-test-team/', '../app-test-dashboard/', '../app-test-team-data/'
+TEAM_PAGE, DASH_PAGE, TEAM_DATA = '../team/', '../dashboard/', '../team-data/'
 
 # ---- the configuration: the study's, with CampusPress in place of the database (the push key stays) ----
 conf = rd(os.path.join(SRC, 'config.js'))
@@ -58,7 +58,7 @@ for k, v in [('supabaseUrl', 'cp'), ('supabaseAnonKey', 'cp')]:
 assert re.search(r'vapidPublicKey:\s*"[A-Za-z0-9_-]{87}"', conf), 'the push key'
 ver = re.search(r'appVersion:\s*"([^"]+)"', conf).group(1)
 conf, n = re.subn(r'appVersion:\s*"[^"]+"', 'appVersion: "%s-cp", cp: %s' % (ver, json.dumps(
-    {'store': '../app-test-store/', 'race': '../app-test-race/', 'mine': '../app-test-mine/', 'fields': FIELDS, 'remKey': REMKEY, 'remindPage': REMIND_PAGE})), conf)
+    {'store': '../app-store/', 'race': '../race/', 'mine': '../app-mine/', 'fields': FIELDS, 'remKey': REMKEY, 'remindPage': REMIND_PAGE})), conf)
 assert n == 1
 
 # ---- the app: index.html's body, its styles and scripts in order ----

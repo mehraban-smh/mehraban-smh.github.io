@@ -131,7 +131,7 @@
     const homeKV = h => Object.keys(h || {}).map(k => `<div><span>${esc(k)}</span><b>${esc(cell(h[k]))}</b></div>`).join('');
     root.innerHTML = `<div class="wrap">
       <h1>HomePulse research team page</h1>
-      <p class="sub">Test version on the University site. Only the site's administrators can open this page (signed in at sites.swansea.ac.uk). ${D.entries} form entr${D.entries === 1 ? 'y' : 'ies'} read.
+      <p class="sub">Only the site's administrators can open this page (signed in at sites.swansea.ac.uk). ${D.entries} form entr${D.entries === 1 ? 'y' : 'ies'} read.
         ${state.dash ? `<a href="${esc(state.dash)}">Open the research dashboard</a> (charts, the Bay Race points, home profiles, Excel).` : ''}
         ${state.cached ? ' A copy is kept in this browser so the next visit reads only new entries. <button data-a="forget">Forget the copy</button>' : ''}</p>
       <div class="stats">
