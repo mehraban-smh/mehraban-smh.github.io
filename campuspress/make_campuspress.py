@@ -1,21 +1,21 @@
 """The study page (switch/index.html) as the content of one CampusPress page, looking exactly like the website.
 usage: python make_campuspress.py <switch/index.html> <icon url on CampusPress> <out .html> [--img=name=url ...]
-                                  [--app=<the check-in app on this site>] [--team=<the research team page>]
+                                  [--app=<the check-in app on this site>] [--team=<the research dashboard>]
 
 The page's own style sheet and scripts go in a Custom HTML block. As the page loads, a short script moves the study page
 out of the theme's layout (to the top of <body>) and the theme's header, title banner and footer are hidden, so only the
 study page shows, as on mehraban.uk/switch. The links into the app (checkin/...) go to the check-in app on this
-site (--app), and the research-team sign-in (dashboard/) to the site's sign-in, then the research team page (--team)."""
+site (--app), and the research-team sign-in (dashboard/) to the site's sign-in, then the research dashboard (--team)."""
 import sys, re, io
 
 SRC, ICON, OUT = sys.argv[1:4]
 # --img name=url: a picture of the page (img/name) as it is in the CampusPress media library
 IMGS = dict(a[len('--img='):].split('=', 1) for a in sys.argv[4:] if a.startswith('--img='))
 OPTS = dict(a[2:].split('=', 1) for a in sys.argv[4:] if a.startswith('--') and not a.startswith('--img='))
-APP = OPTS.get('app', 'https://homepulse.swansea.ac.uk/app-test/')
-TEAM = OPTS.get('team', 'https://sites.swansea.ac.uk/homepulse/app-test-team/')
+APP = OPTS.get('app', 'https://homepulse.swansea.ac.uk/app/')
+TEAM = OPTS.get('team', 'https://sites.swansea.ac.uk/homepulse/dashboard/')
 assert APP.endswith('/') and '&' not in APP + TEAM
-# signing in on the site (the University login), then the team page; already signed in, straight to the team page
+# signing in on the site (the University login), then the research dashboard; already signed in, straight to it
 from urllib.parse import quote
 TEAM_SIGNIN = TEAM.rstrip('/').rsplit('/', 1)[0] + '/wp-login.php?redirect_to=' + quote(TEAM, safe='')
 s = io.open(SRC, encoding='utf-8').read().replace('\r\n', '\n')
