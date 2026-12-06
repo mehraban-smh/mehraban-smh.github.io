@@ -1,5 +1,5 @@
 /* HomePulse on the University's CampusPress site: reading the HomePulse form's entries for the research team's private
- * pages (the team page, team.js, and the research dashboard, cp-dash.js). Both read the same private data page, in
+ * pages (the team page, team.js, and the research dashboard, dash/). Both read the same private data page, in
  * pieces, and keep one copy of what they have read in the browser, so a visit to either page reads only the entries
  * that are new since the last visit to either.
  *

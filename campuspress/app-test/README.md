@@ -10,8 +10,8 @@ a database. Nothing here changes the website.
 - `team.js`: the research team's page (private), reading the form's entries.
 - `cp-entries.js`: reads the form's entries from the private data page for the team page and the dashboard, and keeps
   one copy of them in the browser for both.
-- `cp-dash.js`: the study's research dashboard (`switch/dashboard`, used as it is) on a private page: gives it its
-  data from the form's entries instead of the database (see below).
+- `dash/`: the study's research dashboard on a private page (`index.html`, `brand.css`, `dashboard.css`, `icons.js`,
+  `data.js`, `dashboard.js`), reading the form's entries (see below).
 - `race.js`: the public race board (anonymous runner names and points only).
 - `make_cpapp.py`: builds `app-page.html`, `team-page.html`, `team-data-page.html`, `race-page.html`,
   `remind-page.html` and `dashboard-page.html` from `switch/` and the files above.
@@ -71,25 +71,39 @@ made of 0-9 and a-f.
 
 ## The research dashboard (`dashboard/`, private)
 
-The study's own dashboard (`switch/dashboard`: its page, `dashboard.css` and `dashboard.js`, unchanged), with
-`config.js` (the CampusPress settings, as for the app) and `switch-api.js`. `cp-dash.js`, put in after `switch-api.js`,
-gives it everything it asks `window.SWITCH` for from the form's entries, read from `team-data/` as the team
-page reads them:
+`dash/` is the dashboard: the layout of the Home Comfort NY study's dashboard in HomePulse's colours. `make_cpapp.py`
+packs the body of `dash/index.html` and its stylesheets and scripts, in the order `index.html` lists them, into
+`dashboard-page.html`, with `config.js` and `switch-api.js` from `switch/` and `cp-entries.js` from here.
 
-- Participants: every participant ID with entries, with the answers given when joining (the joining entry, which the
-  "pin" entry ties to the ID) and every later change, the runner name and colour, the language and the time zone. All
-  are approved (there is no approval step on this site). Registered: when the phone joined; profile updated: their
-  last change of answers.
+`data.js` makes the study's data from the form's entries, read from `team-data/` by `cp-entries.js` (one copy in the
+browser for the dashboard and the team page):
+
+- Participants: every participant ID with a "pin" entry, with the answers given when joining (the joining entry the
+  "pin" entry names) and every later change, the runner name and colour, the language and the time zone. Registered:
+  when the phone joined; profile updated: their last change of answers. A joining entry that no "pin" entry names is
+  counted as "started joining, no PIN yet".
 - Check-ins: one row per `client_id` (the first one sent), in the database's columns; `id` is the entry number,
   `created_at` when the phone sent it, and `device` (an extra column in the downloads) the phone that sent it.
 - Reminders: one phone per device with reminder entries (the newest says on or off, paused until, home hours).
-- PIN and devices: PIN set (a "pin" entry), the phones that sent entries, the newest entry.
-- Bay Race points: each participant's points for the week, the month and all time, from their check-ins on the site
-  with the app's own rules (`switch-api.js`). A phone's check-ins count once they have reached the site.
-- Contact emails: the participants' emails and the contact entries.
+- PIN and phones: the PIN from the "pin" entry (kept from 4 December 2026; Show PIN on the participant's page), the
+  phones that sent entries, the newest entry, and every sign-in on another phone (marked when its PIN differs).
+- Bay Race points: the week, the month and all time, from the check-ins with the app's own rules (`switch-api.js`).
+- Contact emails: the participants' emails and the contact entries, each once ("Copy all emails", for the Bcc line).
 
-The page opens signed in: only the site's administrators can open it (and its data page), so there is no password of
-its own. Approving, removing, resetting a PIN, signing out a participant's devices and changing the password need the
-study's database: their buttons are hidden, and the calls answer "Not available on the University site". The team page
-shows a participant's PIN (Show PIN). The dashboard loads its fonts (Google Fonts) and, for "Download Excel", SheetJS
-from cdnjs with its SRI hash, as the website's dashboard does.
+`dashboard.js` draws it. The sidebar: participants against the target of 60, contact emails, search (ID, runner name
+or email) and the participants with their last 7 days, by ID or the longest without a check-in first. The overview:
+key figures, then Participation (who has gone quiet, joined without a check-in or turned reminders off; check-ins per
+day; who checked in, day by day; when people check in; reminders and phones), How people feel, Heating and clothing,
+Rooms and actions, Bay Race points, Homes and the check-ins table. A participant's page has their profile, home, PIN,
+phones, reminders, points and charts. Every chart has a Table view. Ranges: 7 days, 30 days, the study period
+(15 December 2026 to 15 January 2027) and all time, in UK time. The CSV and Excel downloads have the same columns and
+sheets as before (the PIN is not in them).
+
+The first visit on a browser reads every entry, with a progress bar; later visits read only the new ones. Refresh
+reads the entries after the newest one in the copy, and while the page is in view it checks every 10 minutes with one
+small request, reading again only when there is something new.
+
+Only the site's administrators can open the page and its data page, so it has no sign-in of its own, and nothing on it
+changes the data (no approving, removing, PIN resets or signing out of devices). It loads its fonts (Google Fonts)
+and, for "Download Excel", SheetJS from cdnjs with its SRI hash. The line icons and pictures in `icons.js` are the
+Home Comfort NY study's.
