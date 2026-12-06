@@ -423,7 +423,7 @@ iPhone can talk to those devices); that would need the hub's own cloud service a
 
 ## The app on the University's CampusPress site: reminders
 
-The check-in app also runs, as a test, on the University's CampusPress site (https://homepulse.swansea.ac.uk/app-test/),
+The check-in app also runs, for the study, on the University's CampusPress site (https://homepulse.swansea.ac.uk/app/),
 where all of its data is kept in the site's own form (built from the `campuspress-app-test` branch). That site cannot
 have a service worker or run anything on a timer, so two small parts of its reminders live here; neither stores any data:
 
@@ -433,7 +433,7 @@ have a service worker or run anything on a timer, so two small parts of its remi
 - `switch/push/cp-send.js` with `.github/workflows/homepulse-campuspress-reminders.yml`: a minute or two past each hour
   (it starts when `push-reminders.yml` or `homecomfort-ny-reminders.yml`, which the Supabase clocks start on the hour,
   finishes; GitHub's own schedule, every 5 minutes, is only a backup and did not run once in the first day), at most
-  once per UK clock hour, it reads the locked reminder records from the site's public page `app-test-remind/`, opens them
+  once per UK clock hour, it reads the locked reminder records from the site's public page `app-remind/`, opens them
   with a key derived from `VAPID_PRIVATE_KEY` (`switch/push/remkey.js`; no other secret), and sends the reminders with
   the same rules as `send.js` (home hours, not paused, until `studyEnd`), and none for an hour when the last check-in
   was less than `checkinGapMin` (55) minutes before that o'clock time: a check-in at 17:53 means no 18:00 reminder, the

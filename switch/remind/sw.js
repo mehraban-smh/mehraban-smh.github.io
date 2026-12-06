@@ -5,7 +5,7 @@
  * navigate, lang, tag } }): Safari on iPhone shows those by itself, and this worker shows the same fields. A tap opens
  * the app on the University site. Nothing is stored here. */
 const APP = /^https:\/\/(homepulse\.swansea\.ac\.uk\/|sites\.swansea\.ac\.uk\/homepulse\/)/;
-const FALLBACK = 'https://homepulse.swansea.ac.uk/app-test/?from=push';
+const FALLBACK = 'https://homepulse.swansea.ac.uk/app/?from=push';
 
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));

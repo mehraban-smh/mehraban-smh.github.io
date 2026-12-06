@@ -1,8 +1,8 @@
 name: HomePulse on CampusPress - reminders
 
-# The hourly reminders of the check-in app on the University's CampusPress site (homepulse.swansea.ac.uk/app-test/).
+# The hourly reminders of the check-in app on the University's CampusPress site (homepulse.swansea.ac.uk/app/).
 # switch/push/cp-send.js reads the locked reminder records from the site's public reminders page, decides who is
-# due (inside their home hours, not within 45 minutes of a check-in, not paused, the study not over) and sends a Web
+# due (inside their home hours, not within 55 minutes of a check-in, not paused, the study not over) and sends a Web
 # Push to each of them. It stores nothing; the logs of this public repository show counts only.
 #
 # What starts it: GitHub's own scheduler cannot be relied on. Its "every 5 minutes" below did not run once in the
