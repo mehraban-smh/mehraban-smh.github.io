@@ -17,9 +17,11 @@ check-ins stay in the participant's browser, and the dashboard shows only the br
 
 ## Study details on the pages
 
-The study page (`index.html`) states: one month, 20 October to 20 November 2026 (`studyStart` and
-`studyEnd` in `config.js`; the reminder sender stops once `studyEnd` is over in New York), one or two
-small room sensors (temperature and humidity) lent to each participant and returned at the end, and the
+The study page (`index.html`) states: one month, with the dates to be confirmed
+(`studyStart` and `studyEnd` in `config.js` still hold the first window, 20 October to 20 November 2026,
+and must be set to the new window once it is known; the reminder sender stops once `studyEnd` is over in
+New York), one or two small room sensors (temperature, humidity, carbon dioxide and light level) lent to
+each participant and returned at the end, and the
 participants' main contact, Alireza Khodayarkhani (akhodayarkhani@esf.edu, also `TEAM` in `checkin/app.js`),
 with Shayan Mirzabeigi and Mohammad H. Mehraban listed as the research team. It links SARBEL
 (https://sarbel.org/) under the SUNY ESF line and no longer links the research dashboard (researchers use
@@ -63,8 +65,12 @@ at its first step on every run.
 
 ## Participants, codes and approval
 
-Everyone opens the study page and taps **Join the study** (new) or **Sign in** (registered before, with
-their email and PIN). Joining takes eight steps (about you, location, home type, size and age, rooms and
+Since 1.3.3 (December 2026) the pages say that taking part starts with an email to the main
+contact and that people register only after they have signed the consent form at their meeting with the
+study team: the main button of the study page is **Email us to take part**, the registration is reached
+from the link **Register in the check-in app** (or **I'm new here** in the app), and the last sign-up step
+refers to the signed consent form. Participants who registered before tap **Sign in** (with their email
+and PIN). Joining takes eight steps (about you, location, home type, size and age, rooms and
 people, heating, windows, review); **every question is required** ("Not sure" counts as an answer) and the
 app does not move on until it is answered, US units only. On the last step the participant chooses a 4-digit
 PIN. `register_participant` then assigns the next code: `NY001`, `NY002`, ... Only the code travels with
