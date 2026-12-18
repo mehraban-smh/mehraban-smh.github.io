@@ -608,9 +608,10 @@ const SCREENS = {
       </section>
       ${welcomeNote ? `<div class="note note-info" role="status">${ic('info')}<div>${esc(welcomeNote)}</div></div>` : ''}
       <div class="option-list">
-        <button class="option-row" data-act="go" data-to="join"><span class="icon-tile">${ic('sparkle')}</span><span class="option-text"><span class="option-title">I&rsquo;m new here</span><span class="option-sub">${draft ? 'Carry on where you left off' : 'Join the study'}</span></span>${ic('chevron-right')}</button>
+        <button class="option-row" data-act="go" data-to="join"><span class="icon-tile">${ic('sparkle')}</span><span class="option-text"><span class="option-title">I&rsquo;m new here</span><span class="option-sub">${draft ? 'Carry on where you left off' : 'Register after signing the consent form'}</span></span>${ic('chevron-right')}</button>
         <button class="option-row" data-act="go" data-to="signin"><span class="icon-tile">${ic('mail')}</span><span class="option-text"><span class="option-title">I have registered before</span><span class="option-sub">Sign in with my email and PIN</span></span>${ic('chevron-right')}</button>
       </div>
+      <div class="note note-info">${ic('shield')}<div>New to the study? Email ${TEAM} first. You register here only after you have met the study team and signed the consent form.</div></div>
       ${HC.live ? '' : `<div class="note note-warn">${ic('alert')}<div><b>Local mode.</b> The study database is not connected yet, so everything stays in this browser.</div></div>`}
       <p class="caption center">Questions about the study? Email ${TEAM}. <a href="../">About the study</a></p>
     </div>`;
@@ -1627,7 +1628,7 @@ const REGS = {
           <div class="field" id="f-r_pin"><label class="label" for="r_pin">PIN</label><input class="input pin-in" id="r_pin" data-reg="pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="new-password" value="${esc(REG.pin || '')}" aria-describedby="err-r_pin"><p class="field-error" id="err-r_pin" hidden></p></div>
           <div class="field" id="f-r_pin2"><label class="label" for="r_pin2">Type it again</label><input class="input pin-in" id="r_pin2" data-reg="pin2" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="new-password" value="${esc(REG.pin2 || '')}" aria-describedby="err-r_pin2"><p class="field-error" id="err-r_pin2" hidden></p></div>
         </div></section>
-      <div class="note">${ic('shield')}<div>Joining means you agree to take part as described on the <a href="../">study page</a>.</div></div>
+      <div class="note">${ic('shield')}<div>Join only after you have signed the consent form with the study team. By joining, you confirm that you have signed it and that you take part as it describes.</div></div>
     </div>`;
   }
 };
